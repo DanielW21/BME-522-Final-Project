@@ -1,0 +1,15 @@
+run_id,date,run_name,model,feature_set,n_features,k,weights,tuned_how,macro_f1,attack_f1,investigation_f1,mount_f1,other_f1,accuracy,runtime_s,notes
+1,2026-11-28,kaviya_setup_check,majority,raw,0,,,none,0.194,0.000,0.000,0.000,0.777,0.636,,Setup check: exact match with team result (always predicts other)
+2,2026-11-28,kaviya_setup_check,mlp,spatial,6,,,team defaults,0.648,,,,,0.873,,Setup check: team got 0.646; small difference likely library version
+3,2026-11-28,kaviya_knn_sanity,knn,spatial,6,15,distance,untuned (team default),0.641,0.076,0.789,0.776,0.923,0.860,22,EXPLORATION. Attack mostly predicted as investigation (2493/2998); no motion info to separate bite from sniff
+4,2026-11-28,kaviya_knn_spatial_motion,knn,spatial_motion,9,15,distance,untuned (team default),0.710,0.345,0.798,0.772,0.924,0.865,50,EXPLORATION. Motion raises attack F1 4.5x; gain smaller than MLP (0.478) since k-NN weights all features equally
+5,2026-11-28,kaviya_knn_treba,knn,spatial_motion_treba,41,15,distance,untuned (team default),0.737,0.580,0.769,0.691,0.906,0.844,163,EXPLORATION. Runtime shared with run 6. Attack up but mount down: 32 TREBA dims dominate distance
+6,2026-11-28,kaviya_knn_treba,knn,spatial_motion_treba_pca,17,15,distance,untuned (team default),0.744,0.598,0.774,0.695,0.908,0.847,163,EXPLORATION. Runtime shared with run 5. PCA 8 comps keeps 96.8% TREBA variance
+7,2026-11-28,tune_knn,knn,spatial,6,11,uniform,5-fold grouped CV (training videos only),0.644,0.067,,,,,56,CV mean (std 0.014). Top 5 within 0.003. k=1: 0.613 (overfit); k=101: 0.638; attack F1 falls 0.113 (k=1) -> 0.002 (k=101)
+8,2026-11-28,tune_knn,knn,spatial_motion,9,15,uniform,5-fold grouped CV (training videos only),0.708,0.301,,,,,,CV mean (std 0.023). Top 5 within 0.002. k=21 uniform = 0.708
+9,2026-11-28,tune_knn,knn,spatial_motion_treba,41,21,uniform,5-fold grouped CV (training videos only),0.726,0.497,,,,,,CV mean (std 0.021). Top 5 within 0.004
+10,2026-11-28,tune_knn,knn,spatial_motion_treba_pca,17,21,uniform,5-fold grouped CV (training videos only),0.740,0.514,,,,,724,CV mean (std 0.024). Runtime for runs 8-10 together. PCA beat full TREBA on all 5 folds (mean +0.014)
+11,2026-11-28,kaviya_knn_final,knn,spatial,6,21,uniform,CV-selected; scored once on 14 validation videos,0.639,0.055,0.795,0.780,0.925,0.863,252,REPORTABLE. Runtime for runs 11-14 together. Attack->investigation 2555/2998
+12,2026-11-28,kaviya_knn_final,knn,spatial_motion,9,21,uniform,CV-selected; scored once on 14 validation videos,0.711,0.346,0.802,0.771,0.925,0.868,252,REPORTABLE. Attack->investigation 2023/2998
+13,2026-11-28,kaviya_knn_final,knn,spatial_motion_treba,41,21,uniform,CV-selected; scored once on 14 validation videos,0.739,0.580,0.774,0.692,0.908,0.846,252,REPORTABLE. Attack->investigation 1150/2998; investigation->mount rises to 1190 (from 491 with motion)
+14,2026-11-28,kaviya_knn_final,knn,spatial_motion_treba_pca,17,21,uniform,CV-selected; scored once on 14 validation videos,0.750,0.604,0.782,0.702,0.911,0.851,252,REPORTABLE. Best k-NN result. Attack->investigation 1064/2998
