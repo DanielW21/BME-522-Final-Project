@@ -2,6 +2,7 @@
 
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
+from sklearn.linear_model import SGDClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
@@ -30,6 +31,9 @@ def build_model(name, parameters, preprocessing, random_seed):
     elif name == "svm":
         parameters["random_state"] = random_seed
         classifier = LinearSVC(**parameters)
+    elif name == "sgd_svm":
+        parameters["random_state"] = random_seed
+        classifier = SGDClassifier(**parameters)
 
     if preprocessing["scaling"][name] == "standard":
         steps.append(("scale", StandardScaler()))
