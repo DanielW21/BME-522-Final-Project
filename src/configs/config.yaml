@@ -10,6 +10,7 @@ project:
 run:
   name: calms21_feature_comparison
   save_results: true
+  use_grouped_cv: false # true runs grouped CV on the training videos
   feature_sets:
     spatial: true
     spatial_motion: true
@@ -26,6 +27,13 @@ treba_feature_params:
   n_features: 8
   whiten: true
 
+cross_validation:
+  k_folds: 5 # video-grouped folds within the training split
+  random_seed: 522
+  knn_tuning:
+    k_values: [1, 3, 5, 7, 11, 15, 21, 31, 51, 75, 101]
+    weights: [uniform, distance]
+
 preprocessing:
   imputation: median
   scaling:
@@ -37,8 +45,8 @@ preprocessing:
 model_params:
   majority: {} # other class prediction
   knn:
-    n_neighbors: 15
-    weights: distance
+    n_neighbors: 21
+    weights: uniform
     n_jobs: -1
   random_forest:
     n_estimators: 300

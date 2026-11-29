@@ -1,8 +1,8 @@
 # BME 522 Final Project
 
-Frame-level classification of CalMS21 Task 1 mouse behavior labels: attack, investigation, mount, and other.
+Frame-level classification of CalMS21 Task 1 mouse behaviors: attack, investigation, mount, and other.
 
-## Set up
+## Setup
 
 ```sh
 python3 -m venv .venv
@@ -13,22 +13,18 @@ python scripts/setup_data.py
 
 ## Configure and run
 
-Edit `src/configs/config.yaml`.
-
-- Set feature sets and models to `true` or `false` under `run` to control which set of model and feature set you want to use.
-- Set model parameters under `model_params`.
-- `spatial_motion_treba_pca` applies PCA to TREBA only
-- Set `treba_feature_params.n_features` to choose the number of PCA features.
-- `run.save_results` controls saving. Results go to `results/runs/<run.name>/`
-- **please name your run accordingly so its easy to differentiate in results**
-  
-Then run the experiment:
+Edit `src/configs/config.yaml`. Choose models and feature sets under `run`, then set `run.use_grouped_cv` to `false` for the saved train/validation split or `true` for grouped cross-validation within the training videos. `cross_validation.k_folds` and `cross_validation.random_seed` control the folds. Each video stays entirely in one fold. Results and the config are saved under `results/runs/<run.name>/`.
 
 ```sh
 python -m src.run_experiment
 ```
 
-## Models and next steps
+The majority baseline uses no features and runs once. MLP, k-NN, random forest, and linear SVM are in `src/models/`.
 
-- Majority and MLP are implemented.
-- KNN, random forest, and linear SVM are also wired in `src/models/build.py` ready to be built and tuned with settings in `model_params`. Tune then run the selected models.
+## Tune k-NN
+
+The configured k and voting grids are evaluated on the same seeded video-grouped folds. The saved validation videos are excluded.
+
+```sh
+python -m src.tune_knn
+```

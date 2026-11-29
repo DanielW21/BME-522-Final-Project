@@ -1,4 +1,4 @@
-"""Run the configured CalMS21 development experiments."""
+"""Run the configured CalMS21 holdout or grouped cross-validation experiments."""
 
 from datetime import datetime
 import json
@@ -7,10 +7,12 @@ import shutil
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import yaml
 
 from src.data.ingest import ensure_split_manifest, load_development_data
 from src.data.preprocessing import LABEL_NAMES
+from src.data.splitting import stratified_group_folds
 from src.evaluation.metrics import compare_model_runs, evaluate_predictions
 from src.evaluation.plots import (
     plot_confusion_matrix,
@@ -41,8 +43,14 @@ def _save_results(results, run_dir):
         figure_dir.mkdir(parents=True)
 
         metrics = dict(result["metrics"])
-        metrics["validation_frames"] = int(result["per_video"]["frames"].sum())
-        metrics["validation_videos"] = len(result["per_video"])
+        if result.get("evaluation_mode") == "grouped_cv":
+            metrics["scored_frames"] = int(result["per_video"]["frames"].sum())
+            metrics["scored_videos"] = len(result["per_video"])
+            result["fold_metrics"].to_csv(result_dir / "fold_metrics.csv", index=False)
+        else:
+            metrics["validation_frames"] = int(result["per_video"]["frames"].sum())
+            metrics["validation_videos"] = len(result["per_video"])
+
         (result_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
         result["confusion_matrix"].to_csv(result_dir / "confusion_matrix.csv")
         result["per_video"].to_csv(result_dir / "per_video_metrics.csv", index=False)
@@ -68,6 +76,206 @@ def _save_results(results, run_dir):
             plt.close(figure)
 
 
+def _feature_data(config, feature_set, split_names):
+    project = config["project"]
+    source_feature_set = (
+        "spatial_motion_treba"
+        if feature_set == "spatial_motion_treba_pca"
+        else feature_set
+    )
+    feature_json = (
+        project["features_json"]
+        if source_feature_set in ("treba", "spatial_motion_treba")
+        else None
+    )
+    return load_development_data(
+        project["training_json"],
+        project["split_manifest"],
+        source_feature_set,
+        feature_json,
+        split_names=split_names,
+    )
+
+
+def _run_holdout(config):
+    project = config["project"]
+    run = config["run"]
+    results = []
+    majority_completed = False
+
+    for feature_set, feature_enabled in run["feature_sets"].items():
+        if not feature_enabled:
+            continue
+
+        data = _feature_data(config, feature_set, ("train", "validation"))
+        pca_metrics = {}
+        if feature_set == "spatial_motion_treba_pca":
+            data, pca_metrics = pca_treba_block(
+                data,
+                **config["treba_feature_params"],
+                imputation=config["preprocessing"]["imputation"],
+            )
+
+        for model_name, model_enabled in run["models"].items():
+            if not model_enabled or (model_name == "majority" and majority_completed):
+                continue
+
+            result_feature_set = "raw" if model_name == "majority" else feature_set
+            model = build_model(
+                model_name,
+                config["model_params"][model_name],
+                config["preprocessing"],
+                project["random_seed"],
+            )
+            model.fit(data["X_train"], data["y_train"])
+            predictions = model.predict(data["X_validation"])
+            video_ids = np.asarray(data["validation_video_ids"], dtype=object)[
+                data["validation_groups"]
+            ]
+            evaluation = evaluate_predictions(
+                data["y_validation"],
+                predictions,
+                labels=list(LABEL_NAMES),
+                label_names=LABEL_NAMES,
+                video_ids=video_ids,
+            )
+            evaluation["metrics"].update(pca_metrics)
+            results.append({
+                "model": model_name,
+                "feature_set": result_feature_set,
+                "evaluation_mode": "holdout",
+                **evaluation,
+            })
+            if model_name == "majority":
+                majority_completed = True
+
+    return results
+
+
+def _run_grouped_cv(config):
+    project = config["project"]
+    run = config["run"]
+    cv = config["cross_validation"]
+    results = []
+    majority_completed = False
+    folds = None
+
+    for feature_set, feature_enabled in run["feature_sets"].items():
+        if not feature_enabled:
+            continue
+
+        data = _feature_data(config, feature_set, ("train",))
+        y = data["y_train"]
+        groups = data["train_groups"]
+        if folds is None:
+            folds = stratified_group_folds(
+                y, groups, cv["k_folds"], cv["random_seed"]
+            )
+
+        model_names = [
+            name for name, enabled in run["models"].items()
+            if enabled and not (name == "majority" and majority_completed)
+        ]
+        if not model_names:
+            continue
+
+        predictions = {
+            name: np.empty(len(y), dtype=y.dtype)
+            for name in model_names
+        }
+        fold_rows = {name: [] for name in model_names}
+        pca_variance = []
+
+        for fold_number, (fit_rows, score_rows) in enumerate(folds, start=1):
+            X_fit = data["X_train"][fit_rows]
+            X_score = data["X_train"][score_rows]
+            if feature_set == "spatial_motion_treba_pca":
+                fold_data = {
+                    "X_train": X_fit,
+                    "X_validation": X_score,
+                    "feature_names": data["feature_names"],
+                }
+                fold_data, pca_metrics = pca_treba_block(
+                    fold_data,
+                    **config["treba_feature_params"],
+                    imputation=config["preprocessing"]["imputation"],
+                )
+                X_fit = fold_data["X_train"]
+                X_score = fold_data["X_validation"]
+                pca_variance.append(pca_metrics["pca_variance_retained"])
+
+            score_video_ids = np.asarray(data["train_video_ids"], dtype=object)[
+                groups[score_rows]
+            ]
+            for model_name in model_names:
+                model = build_model(
+                    model_name,
+                    config["model_params"][model_name],
+                    config["preprocessing"],
+                    project["random_seed"],
+                )
+                model.fit(X_fit, y[fit_rows])
+                fold_predictions = model.predict(X_score)
+                predictions[model_name][score_rows] = fold_predictions
+                fold_evaluation = evaluate_predictions(
+                    y[score_rows],
+                    fold_predictions,
+                    labels=list(LABEL_NAMES),
+                    label_names=LABEL_NAMES,
+                )["metrics"]
+                row = {
+                    "fold": fold_number,
+                    "scoring_videos": len(np.unique(score_video_ids)),
+                    "accuracy": fold_evaluation["accuracy"],
+                    "macro_f1": fold_evaluation["macro_f1"],
+                    "weighted_f1": fold_evaluation["weighted_f1"],
+                }
+                for label, scores in fold_evaluation["per_class"].items():
+                    row[f"{label}_precision"] = scores["precision"]
+                    row[f"{label}_recall"] = scores["recall"]
+                    row[f"{label}_f1"] = scores["f1"]
+                    row[f"{label}_support"] = scores["support"]
+                fold_rows[model_name].append(row)
+
+        video_ids = np.asarray(data["train_video_ids"], dtype=object)[groups]
+        for model_name in model_names:
+            result_feature_set = "raw" if model_name == "majority" else feature_set
+            evaluation = evaluate_predictions(
+                y,
+                predictions[model_name],
+                labels=list(LABEL_NAMES),
+                label_names=LABEL_NAMES,
+                video_ids=video_ids,
+            )
+            fold_table = pd.DataFrame(fold_rows[model_name])
+            for metric in ("accuracy", "macro_f1", "weighted_f1"):
+                evaluation["metrics"][metric] = float(fold_table[metric].mean())
+                evaluation["metrics"][f"{metric}_std"] = float(
+                    fold_table[metric].std()
+                )
+            for label, scores in evaluation["metrics"]["per_class"].items():
+                for metric in ("precision", "recall", "f1"):
+                    scores[metric] = float(fold_table[f"{label}_{metric}"].mean())
+            if pca_variance:
+                evaluation["metrics"]["pca_components"] = int(
+                    config["treba_feature_params"]["n_features"]
+                )
+                evaluation["metrics"]["pca_variance_retained_mean"] = float(
+                    np.mean(pca_variance)
+                )
+            results.append({
+                "model": model_name,
+                "feature_set": result_feature_set,
+                "evaluation_mode": "grouped_cv",
+                "fold_metrics": pd.DataFrame(fold_rows[model_name]),
+                **evaluation,
+            })
+            if model_name == "majority":
+                majority_completed = True
+
+    return results
+
+
 def main():
     config = yaml.safe_load(CONFIG_PATH.read_text())
     project = config["project"]
@@ -80,6 +288,11 @@ def main():
         project["validation_split"],
         project["split_candidates"],
     )
+
+    if run["use_grouped_cv"]:
+        results = _run_grouped_cv(config)
+    else:
+        results = _run_holdout(config)
 
     run_dir = None
     if run["save_results"]:
@@ -94,76 +307,6 @@ def main():
         (run_dir / "date.txt").write_text(
             datetime.now().astimezone().isoformat(timespec="seconds") + "\n"
         )
-
-    results = []
-    majority_completed = False
-    for feature_set, feature_enabled in run["feature_sets"].items():
-        if not feature_enabled:
-            continue
-
-        source_feature_set = (
-            "spatial_motion_treba"
-            if feature_set == "spatial_motion_treba_pca"
-            else feature_set
-        )
-        feature_json = (
-            project["features_json"]
-            if source_feature_set in ("treba", "spatial_motion_treba")
-            else None
-        )
-        data = load_development_data(
-            project["training_json"],
-            project["split_manifest"],
-            source_feature_set,
-            feature_json,
-        )
-        pca_metrics = {}
-        if feature_set == "spatial_motion_treba_pca":
-            data, pca_metrics = pca_treba_block(
-                data,
-                **config["treba_feature_params"],
-                imputation=config["preprocessing"]["imputation"],
-            )
-
-        for model_name, model_enabled in run["models"].items():
-            if not model_enabled:
-                continue
-            if model_name == "majority" and majority_completed:
-                continue
-
-            result_feature_set = feature_set
-            if model_name == "majority":
-                result_feature_set = "raw"
-                majority_completed = True
-
-            model = build_model(
-                model_name,
-                config["model_params"][model_name],
-                config["preprocessing"],
-                project["random_seed"],
-            )
-            model.fit(data["X_train"], data["y_train"])
-            predictions = model.predict(data["X_validation"])
-            validation_video_ids = np.asarray(data["validation_video_ids"], dtype=object)[
-                data["validation_groups"]
-            ]
-            evaluation = evaluate_predictions(
-                data["y_validation"],
-                predictions,
-                labels=list(LABEL_NAMES),
-                label_names=LABEL_NAMES,
-                video_ids=validation_video_ids,
-            )
-            evaluation["metrics"].update(pca_metrics)
-
-            result = {
-                "model": model_name,
-                "feature_set": result_feature_set,
-                **evaluation,
-            }
-            results.append(result)
-
-    if run_dir is not None:
         _save_results(results, run_dir)
 
     return results
