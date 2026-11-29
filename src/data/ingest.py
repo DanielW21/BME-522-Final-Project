@@ -5,15 +5,21 @@ import re
 from pathlib import Path
 
 import numpy as np
-from sklearn.model_selection import GroupShuffleSplit
+from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold
 
 from src.data.preprocessing import LABEL_NAMES, get_video_arrays, iter_videos
-from src.features import FEATURE_SETS, TREBA_FEATURES, extract_pose_features
+from src.features import FEATURE_SETS, extract_pose_features
 
 
 def iter_training_videos(training_json):
     """Yield one video payload at a time from the annotated Task 1 training file."""
     yield from iter_videos(training_json)
+COORDINATE_NAMES = [
+    f"{mouse}_{axis}_{part}"
+    for mouse in ("resident", "intruder")
+    for axis in ("x", "y")
+    for part in ("nose", "left_ear", "right_ear", "neck", "left_hip", "right_hip", "tail_base")
+]
 
 
 def read_split_manifest(manifest_path):
@@ -112,7 +118,7 @@ def write_split_manifest(assignments, manifest_path):
 
 
 def ensure_split_manifest(
-    training_json, manifest_path, random_seed, validation_split, split_candidates
+    training_json, manifest_path, random_seed=42, validation_split=0.2, split_candidates=500
 ):
     """Reuse the saved split or create an identity-grouped, class-balanced split."""
     manifest_path = Path(manifest_path)
@@ -125,128 +131,99 @@ def ensure_split_manifest(
     return write_split_manifest(assignments, manifest_path)
 
 
-def _video_arrays(video_id, payload):
-    keypoints, _, labels = get_video_arrays(payload, video_id=video_id)
-    return keypoints, labels
-
-
 def _assemble_split_parts(parts, feature_names):
     """Combine per-video arrays while preserving video-to-frame group IDs."""
     result = {}
     for split_name, videos in parts.items():
+        videos = sorted(videos, key=lambda video: video[0])
         if not videos:
             raise ValueError(f"No videos assigned to {split_name}.")
         result[f"X_{split_name}"] = np.concatenate([video[1] for video in videos])
         result[f"y_{split_name}"] = np.concatenate([video[2] for video in videos])
         result[f"{split_name}_video_ids"] = [video[0] for video in videos]
         result[f"{split_name}_groups"] = np.concatenate(
-            [np.full(len(video[2]), index, dtype=np.int16) for index, video in enumerate(videos)]
+            [np.full(len(video[2]), index, dtype=np.int64) for index, video in enumerate(videos)]
         )
     result["feature_names"] = list(feature_names)
     return result
 
 
-def load_development_data(
-    training_json,
-    manifest_path,
-    feature_set="spatial_motion",
-    feature_json=None,
-):
-    """Return train/validation arrays, labels, and per-frame video groups.
-
-    ``feature_set="treba"`` loads the precomputed 32-dimensional feature file
-    and aligns each video to its annotations by video ID and frame count.
-    """
-    if feature_set not in FEATURE_SETS:
-        raise ValueError(f"Unknown feature set {feature_set!r}; choose from {list(FEATURE_SETS)}")
-    if feature_set == "treba":
-        if feature_json is None:
-            raise ValueError("feature_json is required when feature_set='treba'.")
-        return load_treba_development_data(training_json, feature_json, manifest_path)
-
+def load_development_data(training_json, manifest_path, feature_set="spatial_motion", feature_json=None):
+    """Return one feature set, aligned labels, and video groups for the saved split."""
     assignments = read_split_manifest(manifest_path)
-    feature_names = FEATURE_SETS[feature_set]
+    if feature_set == "coordinates":
+        feature_names = COORDINATE_NAMES
+    else:
+        feature_names = FEATURE_SETS[feature_set]
+    uses_treba = feature_set in ("treba", "spatial_motion_treba")
+    if uses_treba and feature_json is None:
+        raise ValueError(f"feature_json is required for {feature_set}.")
+
+    # Reject an existing manifest that places the same mouse identity on both sides.
+    identity_splits = {}
+    for video_id, split in assignments.items():
+        identity = re.search(r"mouse\d+", video_id)
+        if identity is None:
+            raise ValueError(f"Missing mouse identity token in {video_id}.")
+        if identity.group() in identity_splits and identity_splits[identity.group()] != split:
+            raise ValueError("A mouse identity group appears in both training and validation.")
+        identity_splits[identity.group()] = split
+
     parts = {"train": [], "validation": []}
-    all_video_ids = set()
+    labels_by_video = {}
+    spatial_by_video = {}
+    for video_id, payload in iter_videos(training_json):
+        if video_id in labels_by_video or video_id not in assignments:
+            raise ValueError(f"Unexpected or duplicate pose video: {video_id}")
+        keypoints, _, labels = get_video_arrays(payload, video_id)
+        labels_by_video[video_id] = labels
+        if feature_set == "treba":
+            continue  # Join these labels to the separate feature file below.
+        if feature_set == "coordinates":
+            X = keypoints.reshape(len(labels), 28).copy()
+            X[~np.isfinite(X)] = np.nan
+        else:
+            features = extract_pose_features(keypoints)
+            pose_names = FEATURE_SETS["spatial_motion"] if uses_treba else feature_names
+            X = np.column_stack([features[name] for name in pose_names]).astype(np.float32)
+        if uses_treba:
+            spatial_by_video[video_id] = X
+        else:
+            parts[assignments[video_id]].append((video_id, X, labels))
+    if set(labels_by_video) != set(assignments):
+        raise ValueError("Split manifest and pose dataset must contain exactly the same videos.")
 
-    for video_id, payload in iter_training_videos(training_json):
-        if video_id in all_video_ids:
-            raise ValueError(f"Duplicate video ID in training JSON: {video_id}")
-        all_video_ids.add(video_id)
-        if video_id not in assignments:
-            continue
-
-        keypoints, labels = _video_arrays(video_id, payload)
-        features = extract_pose_features(keypoints)
-        X = np.column_stack([features[name] for name in feature_names]).astype(np.float32)
-        parts[assignments[video_id]].append((video_id, X, labels))
-
-    missing_ids = set(assignments) - all_video_ids
-    extra_ids = all_video_ids - set(assignments)
-    if missing_ids or extra_ids:
-        raise ValueError(
-            "Split manifest does not match the training JSON: "
-            f"{len(missing_ids)} missing IDs, {len(extra_ids)} unassigned IDs. "
-            "Commit and reuse one manifest for the project dataset."
-        )
+    if uses_treba:
+        found = set()
+        for video_id, payload in iter_videos(feature_json):
+            if video_id in found or video_id not in labels_by_video:
+                raise ValueError(f"Unexpected or duplicate TREBA video: {video_id}")
+            labels = labels_by_video[video_id]
+            X = np.asarray(payload["features"], dtype=np.float32)
+            if X.shape != (len(labels), 32) or not np.isfinite(X).all():
+                raise ValueError(f"Invalid or misaligned TREBA features in {video_id}.")
+            if feature_set == "spatial_motion_treba":
+                X = np.column_stack([spatial_by_video[video_id], X])
+            parts[assignments[video_id]].append((video_id, X, labels))
+            found.add(video_id)
+        if found != set(assignments):
+            raise ValueError("Split manifest and TREBA dataset must contain exactly the same videos.")
 
     return _assemble_split_parts(parts, feature_names)
 
 
 def load_treba_development_data(training_json, feature_json, manifest_path):
-    """Load and align precomputed TREBA features with labels for the saved split."""
-    assignments = read_split_manifest(manifest_path)
-    labels_by_video = {}
-    training_video_ids = set()
+    """Preserve the existing TREBA loader API through the shared implementation."""
+    return load_development_data(training_json, manifest_path, "treba", feature_json)
 
-    for video_id, payload in iter_training_videos(training_json):
-        if video_id in training_video_ids:
-            raise ValueError(f"Duplicate video ID in training JSON: {video_id}")
-        training_video_ids.add(video_id)
-        if video_id in assignments:
-            _, labels = _video_arrays(video_id, payload)
-            labels_by_video[video_id] = labels
 
-    missing_labels = set(assignments) - training_video_ids
-    unassigned_labels = training_video_ids - set(assignments)
-    if missing_labels or unassigned_labels:
-        raise ValueError(
-            "Split manifest does not match the training JSON: "
-            f"{len(missing_labels)} missing IDs, {len(unassigned_labels)} unassigned IDs."
-        )
-
-    parts = {"train": [], "validation": []}
-    found_feature_ids = set()
-    expected_width = len(TREBA_FEATURES)
-    for video_id, payload in iter_videos(feature_json):
-        if video_id not in assignments:
-            continue
-        if video_id in found_feature_ids:
-            raise ValueError(f"Duplicate video ID in TREBA feature JSON: {video_id}")
-        found_feature_ids.add(video_id)
-
-        if "features" not in payload:
-            raise ValueError(f"TREBA record has no 'features' field: {video_id}")
-        features = np.asarray(payload["features"], dtype=np.float32)
-        if features.ndim != 2 or features.shape[1] != expected_width:
-            raise ValueError(
-                f"Expected {expected_width} TREBA features per frame in {video_id}, "
-                f"got {features.shape}."
-            )
-        labels = labels_by_video[video_id]
-        if len(features) != len(labels):
-            raise ValueError(
-                f"TREBA features and annotations do not align in {video_id}: "
-                f"{len(features)} feature rows, {len(labels)} labels."
-            )
-        parts[assignments[video_id]].append((video_id, features, labels))
-
-    missing_features = set(assignments) - found_feature_ids
-    if missing_features:
-        sample_ids = sorted(missing_features)[:5]
-        raise ValueError(
-            f"TREBA feature JSON is missing {len(missing_features)} split videos; "
-            f"examples: {sample_ids}"
-        )
-
-    return _assemble_split_parts(parts, TREBA_FEATURES)
+def make_grouped_folds(y, groups, n_splits=3, random_seed=42):
+    """Create reusable stratified video-group folds and report their class coverage."""
+    y, groups = np.asarray(y), np.asarray(groups)
+    splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=random_seed)
+    folds = list(splitter.split(np.zeros(len(y)), y, groups))
+    for index, (train, validation) in enumerate(folds, start=1):
+        if set(np.unique(y[train])) != {0, 1, 2, 3} or set(np.unique(y[validation])) != {0, 1, 2, 3}:
+            raise ValueError(f"CV fold {index} lacks a behavior; reduce CV_FOLDS or revise the split.")
+        print(f"CV fold {index}: held-out class counts {np.bincount(y[validation], minlength=4).tolist()}")
+    return folds

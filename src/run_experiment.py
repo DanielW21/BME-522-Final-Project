@@ -88,7 +88,7 @@ def main():
 
     results = []
     for feature_set in run["feature_sets"]:
-        feature_json = project["features_json"] if feature_set == "treba" else None
+        feature_json = project["features_json"] if feature_set in ("treba", "spatial_motion_treba") else None
         data = load_development_data(
             project["training_json"],
             project["split_manifest"],

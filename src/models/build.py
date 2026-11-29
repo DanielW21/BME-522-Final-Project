@@ -2,10 +2,11 @@
 
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
+from sklearn.linear_model import SGDClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.svm import LinearSVC
+from sklearn.svm import LinearSVC, SVC
 
 from src.models.majority import MajorityClassModel
 from src.models.mlp import MLPModel
@@ -32,7 +33,18 @@ def build_model(name, parameters, preprocessing, random_seed):
         parameters["random_state"] = random_seed
         classifier = LinearSVC(**parameters)
 
-    if preprocessing["scaling"][name] == "standard":
+    elif name == "svc":
+        parameters["random_state"] = random_seed
+        classifier = SVC(**parameters)
+    elif name == "sgd_svm":
+        parameters.setdefault("loss", "hinge")
+        parameters.setdefault("early_stopping", False)
+        parameters["random_state"] = random_seed
+        classifier = SGDClassifier(**parameters)
+    else:
+        raise ValueError(f"Unknown model: {name!r}")
+
+    if preprocessing["scaling"].get(name, "standard") == "standard":
         steps.append(("scale", StandardScaler()))
 
     steps.append(("classifier", classifier))
