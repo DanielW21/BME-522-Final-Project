@@ -168,28 +168,25 @@ def load_development_data(
     manifest_path,
     feature_set="spatial_motion",
     feature_json=None,
+    split_names=("train", "validation"),
 ):
-    """Return train/validation arrays, labels, and per-frame video groups.
-
-    ``feature_set="treba"`` loads the precomputed 32-dimensional feature file
-    and aligns each video to its annotations by video ID and frame count.
-    """
+    """Load selected manifest splits with frame-level video groups."""
     if feature_set not in FEATURE_SETS:
         raise ValueError(f"Unknown feature set {feature_set!r}; choose from {list(FEATURE_SETS)}")
     if feature_set in ("treba", "spatial_motion_treba"):
         if feature_json is None:
             raise ValueError(f"feature_json is required when feature_set={feature_set!r}.")
         treba_data = load_treba_development_data(
-            training_json, feature_json, manifest_path
+            training_json, feature_json, manifest_path, split_names
         )
         if feature_set == "treba":
             return treba_data
 
         pose_data = load_development_data(
-            training_json, manifest_path, "spatial_motion"
+            training_json, manifest_path, "spatial_motion", split_names=split_names
         )
         result = dict(pose_data)
-        for split_name in ("train", "validation"):
+        for split_name in split_names:
             treba_features = _features_in_video_order(
                 treba_data,
                 split_name,
@@ -204,14 +201,14 @@ def load_development_data(
 
     assignments = read_split_manifest(manifest_path)
     feature_names = FEATURE_SETS[feature_set]
-    parts = {"train": [], "validation": []}
+    parts = {split_name: [] for split_name in split_names}
     all_video_ids = set()
 
     for video_id, payload in iter_training_videos(training_json):
         if video_id in all_video_ids:
             raise ValueError(f"Duplicate video ID in training JSON: {video_id}")
         all_video_ids.add(video_id)
-        if video_id not in assignments:
+        if video_id not in assignments or assignments[video_id] not in parts:
             continue
 
         keypoints, labels = _video_arrays(video_id, payload)
@@ -231,8 +228,10 @@ def load_development_data(
     return _assemble_split_parts(parts, feature_names)
 
 
-def load_treba_development_data(training_json, feature_json, manifest_path):
-    """Load and align precomputed TREBA features with labels for the saved split."""
+def load_treba_development_data(
+    training_json, feature_json, manifest_path, split_names=("train", "validation")
+):
+    """Load selected TREBA splits and align them with their annotations."""
     assignments = read_split_manifest(manifest_path)
     labels_by_video = {}
     training_video_ids = set()
@@ -241,7 +240,7 @@ def load_treba_development_data(training_json, feature_json, manifest_path):
         if video_id in training_video_ids:
             raise ValueError(f"Duplicate video ID in training JSON: {video_id}")
         training_video_ids.add(video_id)
-        if video_id in assignments:
+        if video_id in assignments and assignments[video_id] in split_names:
             _, labels = _video_arrays(video_id, payload)
             labels_by_video[video_id] = labels
 
@@ -253,11 +252,11 @@ def load_treba_development_data(training_json, feature_json, manifest_path):
             f"{len(missing_labels)} missing IDs, {len(unassigned_labels)} unassigned IDs."
         )
 
-    parts = {"train": [], "validation": []}
+    parts = {split_name: [] for split_name in split_names}
     found_feature_ids = set()
     expected_width = len(TREBA_FEATURES)
     for video_id, payload in iter_videos(feature_json):
-        if video_id not in assignments:
+        if video_id not in assignments or assignments[video_id] not in parts:
             continue
         if video_id in found_feature_ids:
             raise ValueError(f"Duplicate video ID in TREBA feature JSON: {video_id}")
@@ -279,7 +278,11 @@ def load_treba_development_data(training_json, feature_json, manifest_path):
             )
         parts[assignments[video_id]].append((video_id, features, labels))
 
-    missing_features = set(assignments) - found_feature_ids
+    selected_video_ids = {
+        video_id for video_id, split_name in assignments.items()
+        if split_name in split_names
+    }
+    missing_features = selected_video_ids - found_feature_ids
     if missing_features:
         sample_ids = sorted(missing_features)[:5]
         raise ValueError(
