@@ -19,7 +19,7 @@ Edit `src/configs/config.yaml`. Choose models and feature sets under `run`, then
 python -m src.run_experiment
 ```
 
-The majority baseline uses no features and runs once. MLP, k-NN, random forest, and linear SVM are in `src/models/`.
+The majority baseline uses no features and runs once. MLP, k-NN, random forest, and two linear SVM options are in `src/models/`. `sgd_svm` is the SGD-based hinge-loss option and is disabled by default.
 
 ## Tune k-NN
 
