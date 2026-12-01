@@ -28,3 +28,11 @@ The configured k and voting grids are evaluated on the same seeded video-grouped
 ```sh
 python -m src.tune_knn
 ```
+
+## Tune random forest
+
+`cross_validation.random_forest_tuning` controls the tree-count and parameter grid. The tuning run uses the same seeded, video-grouped folds as k-NN, excludes the validation videos, and saves fold scores plus a summary under `results/runs/`.
+
+```sh
+python -m src.tune_rf
+```

@@ -34,6 +34,10 @@ cross_validation:
   knn_tuning:
     k_values: [1, 3, 5, 7, 11, 15, 21, 31, 51, 75, 101]
     weights: [uniform, distance]
+  random_forest_tuning:
+    n_estimators: 100
+    max_depths: [10, 20, null]
+    min_samples_leaf: [1, 5, 20]
 
 preprocessing:
   imputation: median
