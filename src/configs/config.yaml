@@ -10,7 +10,7 @@ project:
 run:
   name: calms21_feature_comparison
   save_results: true
-  use_grouped_cv: false # true runs grouped CV on the training videos
+  use_grouped_cv: true # false uses the saved train/validation split
   feature_sets:
     spatial: true
     spatial_motion: true
@@ -56,8 +56,8 @@ model_params:
     n_jobs: -1
   random_forest:
     n_estimators: 300
-    max_depth: null
-    min_samples_leaf: 1
+    max_depth: 20
+    min_samples_leaf: 5
     class_weight: balanced_subsample
     n_jobs: -1
   svm:
