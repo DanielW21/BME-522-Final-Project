@@ -22,6 +22,7 @@ from src.evaluation.plots import (
 )
 from src.features.treba_pca import pca_treba_block
 from src.models.build import build_model
+from src.models.tuning import tune_model
 
 
 CONFIG_PATH = Path("src/configs/config.yaml")
@@ -43,6 +44,8 @@ def _save_results(results, run_dir):
         figure_dir.mkdir(parents=True)
 
         metrics = dict(result["metrics"])
+        if result.get("selected_parameters"):
+            metrics["selected_parameters"] = result["selected_parameters"]
         if result.get("evaluation_mode") == "grouped_cv":
             metrics["scored_frames"] = int(result["per_video"]["frames"].sum())
             metrics["scored_videos"] = len(result["per_video"])
@@ -52,6 +55,13 @@ def _save_results(results, run_dir):
             metrics["validation_videos"] = len(result["per_video"])
 
         (result_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
+        if result.get("tuning_scores") is not None:
+            result["tuning_scores"].to_csv(
+                result_dir / "tuning_inner_fold_scores.csv", index=False
+            )
+            result["tuning_summary"].to_csv(
+                result_dir / "tuning_inner_summary.csv", index=False
+            )
         result["confusion_matrix"].to_csv(result_dir / "confusion_matrix.csv")
         result["per_video"].to_csv(result_dir / "per_video_metrics.csv", index=False)
 
@@ -108,6 +118,20 @@ def _run_holdout(config):
             continue
 
         data = _feature_data(config, feature_set, ("train", "validation"))
+        raw_data = data
+        tuned_models = [
+            name for name, enabled in run["models"].items()
+            if enabled and config["tuning"]["enabled"]
+            and name in config["tuning"]["models"]
+        ]
+        inner_folds = None
+        if tuned_models:
+            inner_folds = stratified_group_folds(
+                raw_data["y_train"],
+                raw_data["train_groups"],
+                config["tuning"]["inner_folds"],
+                project["random_seed"],
+            )
         pca_metrics = {}
         if feature_set == "spatial_motion_treba_pca":
             data, pca_metrics = pca_treba_block(
@@ -121,9 +145,27 @@ def _run_holdout(config):
                 continue
 
             result_feature_set = "raw" if model_name == "majority" else feature_set
+            parameters = dict(config["model_params"][model_name])
+            selected_parameters = {}
+            tuning_scores = None
+            tuning_summary = None
+            if model_name in tuned_models:
+                selected_parameters, tuning_scores, tuning_summary = tune_model(
+                    model_name,
+                    raw_data["X_train"],
+                    raw_data["y_train"],
+                    raw_data["train_groups"],
+                    raw_data["feature_names"],
+                    feature_set,
+                    config,
+                    inner_folds,
+                    "holdout",
+                )
+                parameters.update(selected_parameters)
+
             model = build_model(
                 model_name,
-                config["model_params"][model_name],
+                parameters,
                 config["preprocessing"],
                 project["random_seed"],
             )
@@ -140,12 +182,17 @@ def _run_holdout(config):
                 video_ids=video_ids,
             )
             evaluation["metrics"].update(pca_metrics)
-            results.append({
+            result = {
                 "model": model_name,
                 "feature_set": result_feature_set,
                 "evaluation_mode": "holdout",
                 **evaluation,
-            })
+            }
+            if selected_parameters:
+                result["selected_parameters"] = selected_parameters
+                result["tuning_scores"] = tuning_scores
+                result["tuning_summary"] = tuning_summary
+            results.append(result)
             if model_name == "majority":
                 majority_completed = True
 
@@ -169,7 +216,7 @@ def _run_grouped_cv(config):
         groups = data["train_groups"]
         if folds is None:
             folds = stratified_group_folds(
-                y, groups, cv["k_folds"], cv["random_seed"]
+                y, groups, cv["k_folds"], project["random_seed"]
             )
 
         model_names = [
@@ -184,11 +231,15 @@ def _run_grouped_cv(config):
             for name in model_names
         }
         fold_rows = {name: [] for name in model_names}
+        tuning_scores = {name: [] for name in model_names}
+        tuning_summaries = {name: [] for name in model_names}
         pca_variance = []
 
         for fold_number, (fit_rows, score_rows) in enumerate(folds, start=1):
-            X_fit = data["X_train"][fit_rows]
-            X_score = data["X_train"][score_rows]
+            raw_X_fit = data["X_train"][fit_rows]
+            raw_X_score = data["X_train"][score_rows]
+            X_fit = raw_X_fit
+            X_score = raw_X_score
             if feature_set == "spatial_motion_treba_pca":
                 fold_data = {
                     "X_train": X_fit,
@@ -207,10 +258,42 @@ def _run_grouped_cv(config):
             score_video_ids = np.asarray(data["train_video_ids"], dtype=object)[
                 groups[score_rows]
             ]
+            tuned_models = [
+                name for name in model_names
+                if config["tuning"]["enabled"]
+                and name in config["tuning"]["models"]
+            ]
+            inner_folds = None
+            if tuned_models:
+                inner_folds = stratified_group_folds(
+                    y[fit_rows],
+                    groups[fit_rows],
+                    config["tuning"]["inner_folds"],
+                    project["random_seed"],
+                )
+
             for model_name in model_names:
+                parameters = dict(config["model_params"][model_name])
+                selected_parameters = {}
+                if model_name in tuned_models:
+                    selected_parameters, scores, summary = tune_model(
+                        model_name,
+                        raw_X_fit,
+                        y[fit_rows],
+                        groups[fit_rows],
+                        data["feature_names"],
+                        feature_set,
+                        config,
+                        inner_folds,
+                        fold_number,
+                    )
+                    parameters.update(selected_parameters)
+                    tuning_scores[model_name].append(scores)
+                    tuning_summaries[model_name].append(summary)
+
                 model = build_model(
                     model_name,
-                    config["model_params"][model_name],
+                    parameters,
                     config["preprocessing"],
                     project["random_seed"],
                 )
@@ -230,6 +313,8 @@ def _run_grouped_cv(config):
                     "macro_f1": fold_evaluation["macro_f1"],
                     "weighted_f1": fold_evaluation["weighted_f1"],
                 }
+                for parameter, value in selected_parameters.items():
+                    row[f"selected_{parameter}"] = value
                 for label, scores in fold_evaluation["per_class"].items():
                     row[f"{label}_precision"] = scores["precision"]
                     row[f"{label}_recall"] = scores["recall"]
@@ -263,13 +348,21 @@ def _run_grouped_cv(config):
                 evaluation["metrics"]["pca_variance_retained_mean"] = float(
                     np.mean(pca_variance)
                 )
-            results.append({
+            result = {
                 "model": model_name,
                 "feature_set": result_feature_set,
                 "evaluation_mode": "grouped_cv",
                 "fold_metrics": pd.DataFrame(fold_rows[model_name]),
                 **evaluation,
-            })
+            }
+            if tuning_scores[model_name]:
+                result["tuning_scores"] = pd.concat(
+                    tuning_scores[model_name], ignore_index=True
+                )
+                result["tuning_summary"] = pd.concat(
+                    tuning_summaries[model_name], ignore_index=True
+                )
+            results.append(result)
             if model_name == "majority":
                 majority_completed = True
 
