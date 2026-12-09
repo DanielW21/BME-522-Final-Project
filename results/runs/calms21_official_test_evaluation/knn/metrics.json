@@ -1,0 +1,44 @@
+{
+  "accuracy": 0.8644561190658777,
+  "macro_f1": 0.8044889145640917,
+  "weighted_f1": 0.8671367186615861,
+  "per_class": {
+    "attack": {
+      "precision": 0.8060006452306699,
+      "recall": 0.5934283452098179,
+      "f1": 0.6835697022208035,
+      "support": 12630
+    },
+    "investigation": {
+      "precision": 0.6922827706861919,
+      "recall": 0.8718074255405956,
+      "f1": 0.7717422710199364,
+      "support": 61275
+    },
+    "mount": {
+      "precision": 0.874764756201882,
+      "recall": 0.8027191660386838,
+      "f1": 0.8371948324136689,
+      "support": 31848
+    },
+    "other": {
+      "precision": 0.9568495676761054,
+      "recall": 0.8960435933842434,
+      "f1": 0.9254488526019579,
+      "support": 156354
+    }
+  },
+  "model": "k-NN",
+  "feature_set": "Spatial + motion + TREBA-PCA",
+  "parameters": {
+    "n_neighbors": 21,
+    "weights": "uniform",
+    "n_jobs": -1
+  },
+  "train_videos": 70,
+  "train_frames": 507738,
+  "test_videos": 19,
+  "test_frames": 262107,
+  "pca_components": 8,
+  "pca_variance_retained": 0.9674646258354187
+}

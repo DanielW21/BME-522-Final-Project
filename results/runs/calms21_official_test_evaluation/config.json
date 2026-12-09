@@ -1,0 +1,73 @@
+{
+  "created_at": "2026-12-06T17:34:47-05:00",
+  "protocol": "Selected configurations were frozen from validation results; models were refit on all official training videos and scored once on the official test set. No test-driven tuning was performed.",
+  "seed": 522,
+  "train_videos": 70,
+  "train_frames": 507738,
+  "test_videos": 19,
+  "test_frames": 262107,
+  "train_test_identity_overlap": [],
+  "pca_components": 8,
+  "pca_whiten": true,
+  "models": [
+    {
+      "display_name": "Majority baseline",
+      "model_name": "majority",
+      "feature_set": "none",
+      "features": "No input features",
+      "parameters": {}
+    },
+    {
+      "display_name": "k-NN",
+      "model_name": "knn",
+      "feature_set": "spatial_motion_treba_pca",
+      "features": "Spatial + motion + TREBA-PCA",
+      "parameters": {
+        "n_neighbors": 21,
+        "weights": "uniform",
+        "n_jobs": -1
+      }
+    },
+    {
+      "display_name": "Random forest",
+      "model_name": "random_forest",
+      "feature_set": "spatial_motion_treba",
+      "features": "Spatial + motion + full TREBA",
+      "parameters": {
+        "n_estimators": 300,
+        "max_depth": 20,
+        "min_samples_leaf": 5,
+        "class_weight": "balanced_subsample",
+        "n_jobs": -1
+      }
+    },
+    {
+      "display_name": "Linear SVM",
+      "model_name": "svm",
+      "feature_set": "spatial_motion_treba_pca",
+      "features": "Spatial + motion + TREBA-PCA",
+      "parameters": {
+        "C": 1.0,
+        "class_weight": "balanced",
+        "max_iter": 5000
+      }
+    },
+    {
+      "display_name": "MLP",
+      "model_name": "mlp",
+      "feature_set": "spatial_motion_treba",
+      "features": "Spatial + motion + full TREBA",
+      "parameters": {
+        "hidden_layer_sizes": [
+          64
+        ],
+        "activation": "relu",
+        "solver": "adam",
+        "alpha": 0.0001,
+        "batch_size": 512,
+        "learning_rate_init": 0.001,
+        "max_iter": 500
+      }
+    }
+  ]
+}

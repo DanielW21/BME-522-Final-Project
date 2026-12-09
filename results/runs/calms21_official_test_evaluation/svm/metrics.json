@@ -1,0 +1,44 @@
+{
+  "accuracy": 0.8760849576699592,
+  "macro_f1": 0.8148334060700089,
+  "weighted_f1": 0.8794137187996356,
+  "per_class": {
+    "attack": {
+      "precision": 0.637634684453566,
+      "recall": 0.7871733966745843,
+      "f1": 0.7045567287931401,
+      "support": 12630
+    },
+    "investigation": {
+      "precision": 0.7436749260140428,
+      "recall": 0.8366054671562627,
+      "f1": 0.7874077430552889,
+      "support": 61275
+    },
+    "mount": {
+      "precision": 0.841792112364665,
+      "recall": 0.8129552876161769,
+      "f1": 0.8271224343103586,
+      "support": 31848
+    },
+    "other": {
+      "precision": 0.9707544985220601,
+      "recall": 0.9115980403443468,
+      "f1": 0.940246718121248,
+      "support": 156354
+    }
+  },
+  "model": "Linear SVM",
+  "feature_set": "Spatial + motion + TREBA-PCA",
+  "parameters": {
+    "C": 1.0,
+    "class_weight": "balanced",
+    "max_iter": 5000
+  },
+  "train_videos": 70,
+  "train_frames": 507738,
+  "test_videos": 19,
+  "test_frames": 262107,
+  "pca_components": 8,
+  "pca_variance_retained": 0.9674646258354187
+}

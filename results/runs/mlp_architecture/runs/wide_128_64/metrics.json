@@ -1,0 +1,42 @@
+{
+  "accuracy": 0.8640807316304006,
+  "macro_f1": 0.7826959287610553,
+  "weighted_f1": 0.8644732803088138,
+  "per_class": {
+    "attack": {
+      "precision": 0.6568328246863343,
+      "recall": 0.6460973982655104,
+      "f1": 0.6514208844795696,
+      "support": 2998
+    },
+    "investigation": {
+      "precision": 0.7743331175689027,
+      "recall": 0.7983771821981804,
+      "f1": 0.7861713534640794,
+      "support": 28469
+    },
+    "mount": {
+      "precision": 0.7884975646309479,
+      "recall": 0.7654118930714675,
+      "f1": 0.776783242594814,
+      "support": 5499
+    },
+    "other": {
+      "precision": 0.9212463967915779,
+      "recall": 0.9116206244380368,
+      "f1": 0.9164082345057583,
+      "support": 64506
+    }
+  },
+  "validation_frames": 101472,
+  "validation_videos": 14,
+  "diagnostics": {
+    "hidden_layer_sizes": [
+      128,
+      64
+    ],
+    "n_iter": 363,
+    "loss": 0.1301418351778807,
+    "warnings": []
+  }
+}

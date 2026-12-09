@@ -1,0 +1,48 @@
+{
+  "accuracy": 0.909327106868569,
+  "macro_f1": 0.8599667768711836,
+  "weighted_f1": 0.9091672190676572,
+  "per_class": {
+    "attack": {
+      "precision": 0.8536115895046095,
+      "recall": 0.6671417260490895,
+      "f1": 0.7489444913559398,
+      "support": 12630
+    },
+    "investigation": {
+      "precision": 0.807841714657114,
+      "recall": 0.8722317421460628,
+      "f1": 0.8388028312695199,
+      "support": 61275
+    },
+    "mount": {
+      "precision": 0.9227070640540096,
+      "recall": 0.8797412710374278,
+      "f1": 0.9007120698246347,
+      "support": 31848
+    },
+    "other": {
+      "precision": 0.9533690402794903,
+      "recall": 0.9494544431226576,
+      "f1": 0.9514077150346401,
+      "support": 156354
+    }
+  },
+  "model": "MLP",
+  "feature_set": "Spatial + motion + full TREBA",
+  "parameters": {
+    "hidden_layer_sizes": [
+      64
+    ],
+    "activation": "relu",
+    "solver": "adam",
+    "alpha": 0.0001,
+    "batch_size": 512,
+    "learning_rate_init": 0.001,
+    "max_iter": 500
+  },
+  "train_videos": 70,
+  "train_frames": 507738,
+  "test_videos": 19,
+  "test_frames": 262107
+}

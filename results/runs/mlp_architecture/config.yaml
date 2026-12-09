@@ -1,0 +1,38 @@
+project:
+  training_json: data/raw/task1_classic_classification/calms21_task1_train.json
+  features_json: data/raw/task1_classic_classification/taskprog_features_task1_train.json
+  split_manifest: results/validation_video_split_seed522.csv
+  random_seed: 522
+  validation_split: 0.2
+  split_candidates: 500
+  runs_dir: results/runs
+feature_set: spatial_motion_treba
+split_manifest: results/validation_video_split_seed522.csv
+baseline_hidden_layer_sizes:
+- 64
+- 32
+baseline_metrics:
+  accuracy: 0.8798683380637023
+  macro_f1: 0.8099588018622065
+  weighted_f1: 0.8805082974128607
+shared_mlp_parameters:
+  hidden_layer_sizes:
+  - 64
+  - 32
+  activation: relu
+  solver: adam
+  alpha: 0.0001
+  batch_size: 512
+  learning_rate_init: 0.001
+  max_iter: 500
+  random_state: 522
+architectures_tested:
+  single_64:
+  - 64
+  wide_128_64:
+  - 128
+  - 64
+  deep_64_32_16:
+  - 64
+  - 32
+  - 16

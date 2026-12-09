@@ -1,120 +1,385 @@
 \documentclass[conference]{IEEEtran}
 \IEEEoverridecommandlockouts
-% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{algorithmic}
 \usepackage{graphicx}
-\usepackage{textcomp}
 \usepackage{url}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{cuted}
+\usepackage{capt-of}
+\usepackage{textcomp}
 \usepackage{xcolor}
 \usepackage{booktabs}
+\usepackage{float}
 
 \def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
     T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
 \begin{document}
 
 
-\title{Comparing Classical Machine Learning Classifiers for Frame-Level Recognition of Mouse Social Behaviour from Pose-Tracking Data}
-% write your names here
-\author{\IEEEauthorblockN{Alex Rus, Daniel Wu, Kaviya Gopalakrishnan, Wallace Lee}
-\IEEEauthorblockA{\textit{SYDE/BME 522 -- Group 24, Option 2} \\
-Department of Systems Design Engineering\\
-University of Waterloo, Canada}
-}
+\title{Frame-Level Recognition of Mouse Behaviour from Pose-Tracking Data}
+\author{\IEEEauthorblockN{Alex Rus, Daniel Wu, Kaviya Gopalakrishnan, Wallace Lee
+\IEEEauthorblockA{\textit{SYDE 522 -- Group 42, Option B} \\
+\textit{Systems Design Department}\\
+\textit{University of Waterloo, Canada}\\
+\texttt{{\{aprus, d42wu, k3gopala, wwlee}\}@uwaterloo}}
+}}
 
 \maketitle
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \begin{abstract}
-Abstract should be around ~300 words max. Do not cite any references here. Abstract and conclusion together are 10\% of the report (5\% each). Even though it is 5\% mark-wise but it is a really important section to grab attention of your readers. So pay attention while writing the abstract. Readers usually continue reading the paper based on the information provided in the abstract.
-
+Behavioural neuroscience studies social interactions in mice, but annotating video frame by frame remains labor-intensive. We evaluated frame-level classification of CalMS21 Task 1 resident-intruder behaviors from pose tracks of seven keypoints per mouse, using the labels attack, investigation, mount, and other. We compared $k$-nearest neighbours ($k$-NN), random forests (RF), linear support vector machines with one-vs-rest (OVR) and one-vs-one (OVO) strategies, and a multilayer perceptron (MLP). We tested four feature sets: spatial relationships, spatial plus short-term motion, and both with full TREBA embeddings or TREBA reduced to eight principal components (PCA). Because the training labels are imbalanced (62.7\% other; 2.76\% attack), we report macro-F1 and per-class F1. Model and feature choices used video-grouped cross-validation and a held-out validation split; selected learned models were refit on all 70 official training videos and evaluated once on the untouched 19-video test split. Adding motion and TREBA improved validation macro-F1 across model families, while spatial-only models often confused attack with investigation. With the best validation TREBA variant, attack F1 was 0.60--0.70 for $k$-NN, RF, and MLP. On test, RF with full TREBA achieved the highest macro-F1 (0.867), followed by MLP (0.860), OVR SVM (0.815), OVO SVM (0.812), and $k$-NN (0.804). Attack remained the hardest behavior. These results suggest pose-based classifiers may assist expert annotation, although the small number of attack-positive test videos limits the evidence.
 \end{abstract}
 
 \begin{IEEEkeywords}
-% 2-5 keywords don't use generics ones like Machine-Learning (be more specific)
-Mouse social behaviour, Pose tracking, Frame-level classification, Class imbalance, Video-level validation
+Computational ethology, Mouse social behavior, Pose tracking, CalMS21, Imbalanced classification
 \end{IEEEkeywords}
 
 
-% Sections
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Introduction} \label{sec:intro}
-What is the topic? Why is this problem relevant? list the existing limitations. cite papers (only scientific papers - websites will be penalized) to back your claim. The Introduction section points out the gap in knowledge that the rest of the paper will fill, or the section in which you define and claim your territory within the broad area of research. The last paragraph of introduction generally describes how the paper is organized. \\
+Behavioural neuroscience labs film pairs of mice to study social behaviour, then rely on trained experts to label every video frame by hand. This is slow and varies between annotators~\cite{segalin2021mars,sun2021calms21}. 
+Trained annotators label the same behaviours in different styles, there is no actual ground truth in that sense, so a model trained on one annotator’s labels may not generalise to another’s~\cite{sun2021calms21}. This fact has been the basis of a lot of work in computational ethology, which looks at automating the measurement and analysis of animal behaviour~\cite{anderson2014computational}. Pose-estimation and tracking systems have made it inexpensive to extract body-part coordinates for each animal~\cite{segalin2021mars,mathis2018deeplabcut,pereira2022sleap}, so the bottleneck has shifted from tracking mice to interpreting their tracks. Automated behaviour classification is therefore a relevant, practical problem: a reliable classifier would save labs substantial annotation time and apply one consistent standard across experiments. Yet reported scores across automated systems are difficult to compare because they use different datasets, labels, representations, and evaluation protocols, obscuring the respective contributions of classifier and input representation~\cite{segalin2021mars,kabra2013jaaba,goodwin2024simba,bohnslav2021deepethogram}. The Caltech Mouse Social Interactions (CalMS21) benchmark standardised this task and evaluated neural-network reference models—a fully connected network, a 1D convolutional network, and a self-attention model—on raw keypoints~\cite{sun2021calms21}. Learned trajectory embeddings (TREBA) reduced annotation effort~\cite{sun2021treba} and improved these neural-network baselines, particularly for attack~\cite{sun2021calms21}. However, simple machine-learning classifiers have not, to our knowledge, been evaluated under the same protocol. The task is also very imbalanced: in the CalMS21 training set, 62.7\% of frames are labelled as other and only 2.76\% attack~\cite{sun2021calms21}. A model that always predicts other would look accurate yet detect no behaviour, so accuracy is not a suitable metric to study. In this report, we assess supervised, frame-level classification of the CalMS21 Task 1 labels: attack, investigation, mount, and other from tracked pose alone. We also compare four standard classifiers, $k$-NN, RF, SVM, and MLP, on shared feature sets that describe spatial relationships between the mice, add short-term motion, and then add TREBA embeddings in full or reduced by PCA. Models are each scored on whole videos held out from training, using macro-F1 and per-class F1. The project evaluates the classification stage: it takes the released pose tracks as input and does not retrain the pose tracker. Our first question is which classifier performs best on videos excluded from training. Our second is whether short-term movement features and learned embeddings improve macro-F1 and recognition of the three less frequent behaviours over spatial features alone. The Background section reviews related work and classifier rationale. Methods describes the dataset, features, classifiers, and evaluation protocol. Results \& Analysis presents performance and discusses its implications; Conclusions summarize the findings and limitations.
 
-\noindent \textbf{Length:} Max 2 columns (1 page)\\
-\noindent \textbf{Marks:} 10\%
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+The project code and experiment run instructions are available in the group repository~\cite{bme522repo}.
+
 \section{Background}\label{sec:background}
-Computational ethology uses quantitative methods to study natural behaviour, with the long-term aim of making behavioural measurements more scalable and reproducible~\cite{anderson2014computational}. Prior work spans supervised classification of named behaviours and unsupervised discovery of recurring movement motifs~\cite{berman2014mapping,mathis2020deepbehavior}.
 
-\subsection{Pose-based behaviour classification}
-Several established systems turn tracked body-part coordinates into behaviour predictions. JAABA provides an interactive supervised-learning workflow in which expert labels train interpretable behaviour classifiers~\cite{kabra2013jaaba}. MARS focuses on pose estimation and social-behaviour classification for interacting mice~\cite{segalin2021mars}. SimBA develops an accessible pose-feature classification and interpretation workflow for behavioural neuroscience~\cite{goodwin2024simba}. CalMS21 supplies a mouse social-interaction benchmark with identity-separated data and frame-level annotations, making it the direct dataset reference for this project~\cite{sun2021calms21}. The upstream pose-estimation stage is itself an active area, including general-purpose tools such as DeepLabCut~\cite{mathis2018deeplabcut}; this project uses the released CalMS21 tracks rather than training a pose estimator.
+Computational ethology seeks to make behavioral measurements scalable and reproducible. Data-driven analyses have identified recurring movement structure, while pose-estimation systems such as DeepLabCut have made body-part tracking more accessible; tracking supplies kinematic input but does not itself assign behavioral labels~\cite{anderson2014computational,berman2014mapping,mathis2018deeplabcut,mathis2020deepbehavior}.
 
-\subsection{Alternative representations and classifier families}
-Behaviour can also be inferred from raw video pixels, as in DeepEthogram, or from learned trajectory representations, as in TREBA~\cite{bohnslav2021deepethogram,sun2021treba}. These approaches provide useful context for the input-representation question, although their results are not directly comparable to this project unless dataset, labels, and split protocol also match. Our empirical comparison uses four classical supervised families: nearest-neighbour voting~\cite{cover1967nearest}, tree ensembles~\cite{breiman2001random}, maximum-margin classification~\cite{cortes1995support}, and a multilayer perceptron (MLP), a feed-forward network trained by back-propagation~\cite{rumelhart1986learning}. The CalMS21 benchmark directly compares a fully connected model with LSTM, self-attention, and 1D convolutional sequence classifiers; its 1D convolutional model performs best~\cite{sun2021calms21}. That study uses temporal trajectory windows and reports class-averaged Task 1 results for attack, investigation, and mount. Our MLP instead predicts from each frame's engineered feature vector across all four labels, so the published results are context rather than an apples-to-apples target.
+\subsection{Pose-based behavioral classification}
+Supervised systems turn expert-labeled behavior into predictions from video or pose. JAABA established an interactive workflow for training behavior classifiers, while MARS and SimBA provide pose-based tools for analyzing social behavior in mice~\cite{kabra2013jaaba,segalin2021mars,goodwin2024simba}. DeepEthogram offers a complementary approach that classifies behavior directly from video pixels~\cite{bohnslav2021deepethogram}. CalMS21 provides the mouse dyadic-interaction benchmark used here, with frame-level annotations and video-level data splits~\cite{sun2021calms21}.
 
-\subsection{Validation and class imbalance}
-Frames from one recording are temporally and hierarchically related, so validation should respect the data structure instead of randomly dividing individual frames. Research on structured ecological data discusses blocked and grouped cross-validation for temporal, spatial, and hierarchical dependence~\cite{roberts2017crossvalidation}; here, complete videos are kept together. The four labels are imbalanced, which motivates reporting macro-F1 and per-class precision, recall, and F1 rather than relying on accuracy alone. Imbalanced-learning research reviews training strategies and evaluation measures~\cite{he2009imbalanced,sokolova2009metrics}; precision-recall analysis is also useful for examining rare classes in one-versus-rest views~\cite{saito2015precisionrecall}. These sources motivate explicit comparisons of natural-prevalence training with any train-only imbalance treatment.
+\subsection{Representations and classifier families}
+Tracked coordinates can be expressed as spatial relationships between animals; changes across frames add movement cues that a single-frame posture may miss. TREBA provides a learned trajectory representation intended to support data-efficient behavior recognition~\cite{sun2021treba}. Comparing the shared feature sets across classifier families separates representation effects from classifier effects, including differences in distance sensitivity and decision-boundary flexibility.
 
-\noindent\textbf{Working literature map:} these references are the starting set for the background, not a claim that the final review is complete. The final Option 2 report requires a broader synthesis of 15--20 papers and a justified discussion of 3--5 methods.
+\subsection{SVM}\label{sec:bg-svm}
+Support Vector Machine is a supervised machine learning method invented by Vapnik and Cortes~\cite{cortes1995support}. It is a model that classify observations by constructing decision boundaries that maximizes the margin between classes. For data that are not linearly separable, the soft-margin formulation permits classification violations while penalizing them through a regularization parameter $C$, balancing margin maximization against training error. Although kernel functions allow SVMs to construct nonlinear decision boundaries, linear SVMs offer lower computational cost and are particularly suitable for large datasets with informative feature representations~\cite{fan2008liblinear}.
+
+As conventional SVMs are binary classifiers, multiclass classification can be implemented through a one-vs-all (OVA), also known as one-vs-rest (OVR), strategy, which trains an individual binary classifier for each class against all remaining classes. The final prediction is decided by the classifier with the highest decision score. On the other hand, one-vs-one (OVO) is another common strategy used for SVM, which trains a binary classifier for each pair of classes and determines the final prediction through pairwise voting. For $K$ classes, OVR and OVO require $K$ and $K(K-1)/2$ binary classifiers respectively, which corresponds to 4 and 6 classifiers in this study \cite{hsu2002comparison}.
+
+In pose-based behaviour recognition, different behaviours could have similar spatial configurations but distinct movement patterns. A linear SVM therefore provides a useful baseline for evaluating whether handcrafted spatial and motion features, together with learned trajectory embeddings, produce a richer feature space where behaviours can be separated by linear decision boundaries. Furthermore, given the severe class imbalance in the dataset, comparing OVR and OVO allows us to investigate whether learning pairwise decision boundaries improves the recognition of underrepresented behaviours.
+
+\subsection{$k$-Nearest Neighbours}\label{sec:bg-knn}
+Nearest-neighbour classification originated as a nonparametric alternative to discriminant analysis~\cite{fix1951discriminatory} and was formalised by Cover and Hart, who showed that, with unlimited data, the error of the single nearest-neighbour rule is at most twice the Bayes error~\cite{cover1967nearest}. The method makes no assumption about class distributions, has no training phase, handles multiple classes natively, and justifies each prediction by the labelled examples it most resembles. These properties have made it attractive in behavioural research: Bidder et al.\ used $k$-NN to classify animal behaviour from accelerometer data, favouring it for its simplicity and transparency~\cite{bidder2014knn}.
+
+Its weaknesses are equally well documented. Predictions depend entirely on the distance metric, so features must be scaled to comparable ranges, and every feature contributes equally whether or not it is informative. Several refinements address these issues: weighting votes by inverse distance~\cite{dudani1976weighted}, learning a metric from the labels~\cite{weinberger2009lmnn}, and indexing structures such as $k$-d trees that make neighbour search efficient in low dimensions~\cite{bentley1975kdtree}. As dimensionality grows, however, distances to the nearest and farthest points become similar, which weakens the notion of a ``nearest'' neighbour~\cite{beyer1999nearest}. This trade-off is directly relevant here, as our feature sets range from 6 to 41 dimensions. Behaviour-analysis pipelines and the CalMS21 baselines have instead relied on learned classifiers~\cite{segalin2021mars,sun2021calms21}, so we include $k$-NN as an instance-based reference that tests how well each feature space alone separates the behaviours.
+
+
+\subsection{Random Forests}\label{sec:bg-rf}
+A decision tree recursively partitions the feature space using feature thresholds, allowing it to represent nonlinear relationships and interactions among pose, motion, and trajectory measurements. A single tree can be sensitive to its training sample; a random forest reduces this variability by fitting trees to bootstrap samples, considering a random subset of features at each split, and combining the trees' votes~\cite{breiman2001random}. This lets the model use different feature combinations in different parts of the space, which is useful when behaviors overlap in posture but differ in movement.
+\subsection{Multilayer Perceptron}
+A multilayer perceptron (MLP) is a feed-forward neural network that composes weighted layers with nonlinear activations. Back-propagation adjusts its weights to reduce prediction error, allowing the network to learn nonlinear decision boundaries from labelled examples~\cite{rumelhart1986learning}. CalMS21 also evaluates a fully connected neural network for mouse-behaviour recognition~\cite{sun2021calms21}. Here, a one-hidden-layer MLP provides a compact neural baseline on the same spatial, motion, and trajectory features as the other classifiers.
+
+
+\subsection{Video-level evaluation and class imbalance}
+Frames from the same recording are temporally and hierarchically related. Randomly splitting individual frames can therefore overstate performance on unseen recordings; validation should respect the structure of the data, motivating the use of complete videos as groups~\cite{roberts2017crossvalidation}. The four behavior labels are also imbalanced, so accuracy alone can hide poor recognition of rare behaviors. Imbalanced-learning research and classification-metric analyses motivate reporting macro-F1 and per-class scores alongside the confusion patterns~\cite{he2009imbalanced,sokolova2009metrics}. This study uses a shared video-level split and reports results for attack, investigation, mount, and other.
+
+
+
 
 \section{Method} \label{sec:method}
-If you're using Option 2 or 3 then describe your method here. If you are using Option 1 you should call this "Main State-of-the-Art". You may use figures and diagrams. Prefer high-quality/high-res images. For example, check the UW campus Figure~\ref{fig:uw-campus}.Check the final project paper instructions for more details. Check the final project paper instructions for more details.\\
+We used the released CalMS21 Task 1 resident-intruder pose tracks and frame labels for attack, investigation, mount, and other, with seven keypoints tracked per mouse. Each frame had six spatial features: inter-mouse center distance, nose distance, each mouse's body length (nose to tail base), and each mouse's facing cosine toward the other. The centers were the means of three mid-body keypoints. Three motion features were each mouse's center speed and the inter-mouse approach rate, computed as the decrease in center distance per frame. Where enabled, we added the pretrained TREBA embedding, in full or with PCA. The 70 official training videos were split by video into 56 development and 14 validation videos; the 19-video official test set remained untouched. Preprocessing was fitted on each training portion only, and grouped cross-validation kept whole videos together. Settings and feature sets were selected using the cross-validation and validation procedures described below. After selection, each learned model was fitted from scratch on all 70 training videos and evaluated once on the test set; test data were not used for selection.
 
-\begin{figure}[tbh]
-\centering
-\IfFileExists{Figures/uw-campus.pdf}{
-    \includegraphics[width=0.4\textwidth]{Figures/uw-campus}
-}{
-    \fbox{\parbox[c][1in][c]{0.4\textwidth}{\centering Figure placeholder\\Replace with a project figure.}}
-}
-\caption{UW Campus. Every caption should have a one liner summary followed by the detailed description. Every figure should be refereed within the text. \label{fig:uw-campus}}
-\end{figure}
+The $k$-NN, SVM, and MLP inputs were standardized using statistics computed exclusively from the training videos; RF inputs were not standardized. Scaling prevents larger numerical ranges from dominating distance calculations and model optimization. For the TREBA-PCA representation, the 32-dimensional trajectory embedding was reduced to eight principal components, retaining 17 features in total.
+
+\subsection{Support Vector Machine}\label{sec:method-svm}
+A linear SVM was employed to evaluate the separability of mouse behaviours across the four classes. The SVM learns feature-specific weights that define a separating hyperplane. For a binary classification problem, the soft-margin objective is
+
+\begin{equation}
+\min_{\mathbf{w},b}
+\frac{1}{2}\lVert\mathbf{w}\rVert_2^2
++C\sum_{i=1}^{N}
+\max\left(0,1-y_i(\mathbf{w}^{T}\mathbf{x}_i+b)\right),
+\label{eq:svm}
+\end{equation}
+
+where $\mathbf{w}$ and $b$ define the decision boundary,  $y_i\in\{-1,+1\}$ is the binary class label, and $C$ controls the penalty associated with margin violations. Smaller values of $C$ impose stronger regularization,  whereas larger values penalize margin violations more heavily.
+
+Under the OVR strategy, the classification prediction is decided by selecting the class with the highest decision score:
+
+\begin{equation}
+\hat{y}(\mathbf{x})=
+\arg\max_{c\in\{1,\ldots,4\}}
+(\mathbf{w}_c^{T}\mathbf{x}+b_c).
+\label{eq:svm-prediction}
+\end{equation}
+
+Whereas under OVO strategy, each classifier was trained on samples only within its corresponding pair of classes. The prediction is determined through pairwise voting mechanism:
+
+\begin{equation}
+\hat{y}(\mathbf{x}) =
+\arg\max_{c\in\{1,\ldots,4\}}
+\sum_{j\neq c}1[h_{cj}(\mathbf{x})=c],
+\end{equation}
+
+where $h_{cj}(\mathbf{x})$ represents the prediction of the binary classifier between classes $c$ and $j$, and the indicator function is defined as:
+
+\begin{equation}
+\mathbb{1}[h_{cj}(\mathbf{x})=c]=
+\begin{cases}
+1, & \text{if } h_{cj}(\mathbf{x})=c,\\
+0, & \text{otherwise}.
+\end{cases}
+\end{equation}
+
+Hyperparameter optimization on SVM was performed using randomized search with five-fold grouped cross-validation, evaluating 12 hyperparameter configurations. The regularization parameter $C$ was sampled from a log-uniform distribution over $[10^{-3},10^3]$. Both L1 and L2 regularization penalties were considered, along with the inclusion or exclusion of an intercept. All configurations employed squared hinge loss, balanced class weights, primal optimization, and a maximum of 5,000 iterations. The optimal configuration was selected based on the mean cross-validation macro-F1 score.
+
+\subsection{$k$-Nearest Neighbours}\label{sec:method-knn}
+$k$-NN is an instance-based classifier with no learned weights: it stores all labelled training frames and labels a new frame by a vote among its $k$ closest training frames~\cite{cover1967nearest}, so it directly tests how well the feature space groups frames of the same behaviour. Missing motion values were imputed with the training median and all features were standardised with training statistics; this is essential for $k$-NN because the raw features mix pixel distances (hundreds) with orientation cosines in $[-1,1]$. With Euclidean distance $d(\mathbf{x},\mathbf{x}_i)=\lVert\mathbf{x}-\mathbf{x}_i\rVert_2$, the prediction is
+\begin{equation}
+\hat{y}(\mathbf{x})=\arg\max_{c}\sum_{i\in\mathcal{N}_k(\mathbf{x})} w_i\,\mathbb{1}[y_i=c],
+\label{eq:knn}
+\end{equation}
+where $\mathcal{N}_k(\mathbf{x})$ holds the $k$ nearest training frames and $w_i=1$ (uniform) or $w_i=1/d(\mathbf{x},\mathbf{x}_i)$ (distance-weighted~\cite{dudani1976weighted}). Every standardised feature contributes equally to $d$, so, unlike the other three models, $k$-NN cannot learn which features matter.
+
+We selected $k\in\{1,3,5,7,11,15,21,31,51,75,101\}$ and the voting scheme by 5-fold cross-validation inside the 56 training videos, with whole videos kept together, folds stratified so each contained attack, preprocessing and TREBA PCA refitted per fold, and mean macro-F1 as the criterion. One search for the 101 nearest neighbours per fold supplied the neighbour sets for all smaller $k$. Uniform voting with $k=21$ was best or within 0.003 of the best for every feature set, so it was used throughout and evaluated once on the 14 held-out validation videos.
+
+As an unsupervised diagnostic, K-means ($K=4$, 10 initializations, seed 522) was fitted to the spatial, spatial+motion, and spatial+motion+TREBA-PCA features from the 56 training videos. Each cluster was mapped to its majority training label, and macro-F1 was calculated on those same training frames; this checks cluster-label alignment rather than held-out performance.
 
 
-\noindent \textbf{Length:} 2-3 columns (Option 2, 3), 2 columns (Option 1) \\
-\noindent \textbf{Marks:} 20\% (Option 2, 3), 10\% (Option 1)
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{Random Forests}\label{sec:method-rf}
+A random forest fits decision trees to bootstrap samples while considering random subsets of features at each split~\cite{breiman2001random}. For a frame with feature vector $\mathbf{x}$, tree $b$ assigns class probabilities from the class proportions in its terminal leaf; the forest averages these probabilities and predicts the most likely behavior:
+\begin{equation}
+\begin{aligned}
+\bar{p}_c(\mathbf{x}) &= \frac{1}{B}\sum_{b=1}^{B}p_{b,c}(\mathbf{x}),\\
+\hat{y}(\mathbf{x}) &= \arg\max_{c\in\{1,\ldots,4\}}\bar{p}_c(\mathbf{x}).
+\end{aligned}
+\label{eq:rf}
+\end{equation}
+where $B$ is the number of trees and $p_{b,c}(\mathbf{x})$ is tree $b$'s probability for class $c$. Missing features were median-imputed, and RF inputs were not standardized. To account for class imbalance, \,\texttt{balanced\_subsample} computed inverse-frequency class weights separately for each tree's bootstrap sample. The grouped five-fold feature comparisons used 100 trees per fit; the selected validation and test configuration used 300 trees, maximum depth 20, and a minimum of five frames per leaf.
+
+
+\subsection{Multilayer Perceptron}\label{sec:method-mlp}
+The MLP maps each standardized frame vector to probabilities for the four behavior classes. For the selected network with one 64-unit hidden layer, its forward pass is
+\begin{equation}
+\begin{aligned}
+\mathbf{h}_i &= \operatorname{ReLU}(W_1\mathbf{x}_i+\mathbf{b}_1),\\
+\mathbf{z}_i &= W_2\mathbf{h}_i+\mathbf{b}_2,\\
+p_{ic} &= \operatorname{softmax}(\mathbf{z}_i)_c,\\
+\hat{y}_i &= \arg\max_{c\in\{1,\ldots,4\}}p_{ic}.
+\end{aligned}
+\label{eq:mlp}
+\end{equation}
+Here, $W_1$ and $W_2$ are learned weight matrices, $\mathbf{b}_1$ and $\mathbf{b}_2$ are biases, and $p_{ic}$ is the predicted probability of class $c$ for frame $i$. We trained the network by back-propagation to minimize multiclass cross-entropy~\cite{rumelhart1986learning}, using Adam with a 0.001 initial learning rate, batches of 512 frames, an L2 penalty of $10^{-4}$, and a maximum of 500 epochs; class weights were not applied.
+
+On the full 41-feature spatial, motion, and TREBA representation, we compared hidden-layer sizes $[64]$, $[64,32]$, $[64,32,16]$, and $[128,64]$ on the 14-video validation split, keeping the training settings fixed and selecting by macro-F1. The single 64-unit layer scored highest (0.816) and was used for the MLP feature-set comparisons (Appendix~\ref{app:model-selection}).
+
+
 \section{Results \& Analysis} \label{sec:results}
-If you're using Option 1 then the section headline becomes ``Analysis'' only. Here you discuss the datasets used, experiments details, and the results. You may divide this section into multiple sub-sections as desired. This is another major section of the report. Be comprehensive about how you conducted the experiments, datasets, and the results and discussions. You should use graphs, plots, tables to present the results. For example, some results are presented in Table~\ref{tab:results}. Check the final project paper instructions for more details.\\
+Table~\ref{tab:model-f1} reports the selected models' performance on the official test split. The random forest achieved the highest macro-F1, with the MLP close behind. Validation feature-set comparisons for all four classifiers are consolidated in Appendix~\ref{app:feature-ablation}.
 
-\begin{table}[bt]
-\caption{Result on test data. Table captions in the template is at the top (this is different from figures). The caption formatting is the same way, one liner summary followed by the detailed description. Always refer you table inside the text.\label{tab:results}}
+
+\begin{table*}[t]
 \centering
- \begin{tabular}{c c c c}
- \toprule
- Col1 & Col2 & Col2 & Col3 \\ [0.5ex]
- \midrule
- 1 & 6 & 87837 & 787 \\
- 2 & 7 & 78 & 5415 \\
- 3 & 545 & 778 & 7507 \\
- 4 & 545 & 18744 & 7560 \\
- 5 & 88 & 788 & 6344 \\ [1ex]
- \bottomrule
- \end{tabular}
-\end{table}
+\caption{Macro-F1 and per-class F1 on the official 19-video test split (262,107 frames). Selected learned models were refitted on all 70 official training videos after feature and setting selection using the development procedures described in Methods; test results were not used for selection. TREBA-PCA retains eight principal components.}
+\label{tab:model-f1}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{l l c c c c c}
+\toprule
+Classifier & Feature set & Macro-F1 & Attack & Investigation & Mount & Other \\
+\midrule
+Majority baseline & None & 0.187 & 0.000 & 0.000 & 0.000 & 0.747 \\
+$k$-NN ($k=21$) & Spatial + motion + TREBA-PCA & 0.804 & 0.684 & 0.772 & 0.837 & 0.925 \\
+Random forest & Spatial + motion + TREBA & \textbf{0.867} & \textbf{0.767} & \textbf{0.841} & \textbf{0.911} & 0.949 \\
+Linear SVM (OVR, $C=1$) & Spatial + motion + TREBA-PCA & 0.815 & 0.705 & 0.787 & 0.827 & 0.940 \\
+Linear SVM (OvO, $C=1$) & Spatial + motion + TREBA & 0.812 & 0.639 & 0.790 & 0.883 & 0.935 \\
+MLP (64 units) & Spatial + motion + TREBA & 0.860 & 0.749 & 0.839 & 0.901 & \textbf{0.951} \\
+\bottomrule
+\end{tabular}
+\end{table*}
 
-\noindent \textbf{Length:} 4 columns (Option 2, 3), 2-3 columns (Option 1)\\
-\noindent \textbf{Marks:} 35\% (Option 2, 3), 20\% (Option 1)
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{$k$-Nearest Neighbours}\label{sec:results-knn}
+$k$-NN improved from 0.639 macro-F1 with spatial features to 0.750 with +TREBA-PCA in the validation ablation (Appendix~\ref{app:feature-ablation}), far above the 0.194 validation baseline. Its validation scores were broadly consistent with the grouped cross-validation means.
+
+\textbf{Attack is limited by the features:} With spatial features, 85\% of validation attack frames (2555/2998) were predicted as investigation: a single-frame snapshot cannot separate a bite from a sniff, as both occur at close range with the mice facing each other. Motion features reduced this to 67\%, and full TREBA~\cite{sun2021treba} to 35\%. Attack F1 rose from 0.055 with spatial features to 0.580 with full TREBA, then to 0.604 with TREBA-PCA.
+
+\textbf{Equal feature weighting:} With all 41 features, mount F1 fell from 0.771 to 0.692 because the 32 TREBA dimensions make up 78\% of the distance and dilute the hand-crafted features that separated mount. Compressing TREBA to eight principal components improved macro-F1 on all five folds (mean $+$0.014) and on validation (0.750 vs.\ 0.739), consistent with nearest-neighbour distances losing contrast in higher dimensions~\cite{beyer1999nearest}. 
+For the same reason $k$-NN matched the MLP on six features (0.639 vs.\ 0.646) but trailed it by 0.070 on 41 (0.739 vs.\ 0.809): models that learn feature weights benefit more from added features.
+
+Row-normalized confusion matrices for the majority baseline and selected model configurations are provided in Appendix~\ref{app:confusion-matrices}. Each row is normalized by its true behavior category to make error patterns easier to compare across the imbalanced labels.
+
+\textbf{Sensitivity to $k$:} $k=1$ overfits (spatial macro-F1 0.613), while any $k$ from 11 to 31 is within 0.008 of the best, below the fold SD (Fig.~\ref{fig:knn-k}). The tuned setting changed validation macro-F1 by at most 0.006 from the initial guess ($k=15$, distance-weighted). Feature choice, not $k$, determined performance. On spatial features attack F1 fell from 0.113 at $k=1$ to 0.002 at $k=101$ as investigation neighbours outvoted it, but with motion or TREBA it peaked near $k=7$--21.
+
+\textbf{Labels are necessary:} On the spatial, spatial+motion, and spatial+motion+TREBA-PCA features, K-means ($K=4$) never produced an attack- or mount-dominated cluster. Mapping each cluster to its majority training behaviour gave macro-F1 of only 0.32--0.36. Remaining $k$-NN limitations are frame-independent prediction and a fixed Euclidean metric. Learning the metric from labels~\cite{weinberger2009lmnn} would address the equal-weighting problem directly.
+
+\subsection{Random Forest}\label{sec:results-rf}
+
+  The random forest model improved from 0.698 in macro-F1 with spatial features to 0.819 with +TREBA in validation (Appendix~\ref{app:feature-ablation}), and scored the highest of the four classifiers on the test split (Table~\ref{tab:model-f1}). Validation scores were 0.020--0.028 above the cross-validation means, within one fold standard deviation only
+  for the two TREBA feature sets. A possible explanation of this is the fact that the search used 100 trees per forest and the final models used 300.
+
+  With spatial features, 63\% of validation attack frames were predicted as investigation, which is fewer than $k$-NN's 85\%, but it was still the main
+  error. Adding in motion features reduced this to 31\% and TREBA to 15\%, raising attack F1 from 0.260 to 0.699 and attack recall to 0.822. Most of the remaining
+  error is in precision: 696 investigation and 648 other frames were labelled attack, resulting in an attack precision of 0.608.
+
+  Motion features raised macro-F1 by 0.076 and TREBA again raised it by 0.045. The forest was also not
+  affected negatively by the 32 TREBA dimensions: mount F1 stayed between 0.810 and 0.818 on every feature set. Reducing TREBA to eight components, which
+  helped $k$-NN, changed the forest's macro-F1 by only $-0.003$ on validation and $-0.005$ in cross-validation.
+
+  An interesting finding was the fact that tuning the model lowered attack precision, for increasing recall. The initial forest (which had the parameters of unlimited
+  depth, one frame per leaf) scored 0.653, 0.746, 0.819, and 0.807 on the four feature sets, and tuning raised these to 0.698, 0.774, 0.819, and 0.816.
+  With TREBA, attack recall rose from 0.648 to 0.822 while precision fell from 0.745 to 0.608, leaving attack F1 almost unchanged (0.693 vs.\ 0.699). With
+  at least five frames per leaf, mixed leaves are decided by weighted proportion, and the balanced weights strongly favour attack, which makes up 2.76\%
+  of CalMS21 training frames against 62.7\% for \emph{other}~\cite{sun2021calms21}. The effect was largest on spatial features, where attack F1 rose from
+  0.073 to 0.260. Depth mattered more than leaf size, as depth-10 forests scored 0.021--0.043 below the best setting on every feature set, while the
+  depth-20 and unlimited-depth settings were at the most 0.020.
+
+  \textbf{Comparison with the other models:} On spatial features alone the forest scored 0.059 above $k$-NN and 0.052 above the MLP (0.639 and 0.646), but
+  with +TREBA it only performed 0.010 (0.809) over MLP, which is within the forest's fold standard deviation of 0.025.
+
+
+
+\subsection{MLP}\label{sec:results-mlp}
+The architecture check in Fig.~\ref{fig:mlp-architecture} found the single 64-unit layer performed best on validation (macro-F1 0.816), narrowly ahead of the 64--32 network (0.810) and the 64--32--16 network (0.803); the wider 128--64 network scored 0.783. Increasing width or depth alone did not improve this model under the tested training settings. This is a limited validation sweep rather than evidence that larger MLPs are generally worse. Consistent with the value of temporal context, the CalMS21 benchmark selected a 1D convolutional sequence model over its fully connected baseline~\cite{sun2021calms21}; our MLP instead classifies each frame from engineered features, including motion and TREBA.
+
+Feature-set ablation shows that the MLP's gain depended on the representation (Appendix~\ref{app:feature-ablation}). Validation macro-F1 increased from 0.640 with spatial features to 0.741 with motion and 0.816 with full TREBA. Attack F1 rose from 0.025 to 0.408 to 0.697, while investigation and mount improved only slightly and other remained near 0.93. TREBA-PCA lowered macro-F1 to 0.803; relative to full TREBA, attack F1 fell from 0.697 to 0.679 and mount from 0.810 to 0.778, while investigation and other were nearly unchanged. This suggests the full embedding added useful information for this MLP, whereas compression did not improve its validation performance.
+
+On the official test split, the MLP reached 0.860 macro-F1, 0.007 below the random forest, and had the highest F1 for \emph{other} (0.951; Table~\ref{tab:model-f1}). Its attack precision was 0.854 but recall was 0.667, so it missed about one-third of true attack frames. The test confusion matrix (Fig.~\ref{fig:app-cm-mlp}) shows that attack errors were most often assigned to investigation. This pattern is consistent with the CalMS21 benchmark's report that prediction errors often occur near behavior transitions~\cite{sun2021calms21}; our frame-wise MLP uses local motion and TREBA features but does not model a longer sequence directly. Attack's low prevalence may also contribute to its lower recall, which is why per-class F1 is informative alongside accuracy~\cite{he2009imbalanced,sokolova2009metrics}.
+
+\subsection{SVM}\label{sec:results-svm}
+Following hyperparameter optimization, the selected OVR and OVO configurations both used $C=1$, L2 regularization, and an intercept. Both strategies maintained squared hinge loss and balanced class weights to account for the severe class imbalance in the dataset.
+
+The SVM strategies benefited significantly from adding motion features and TREBA. With spatial features alone, OVR and OVO only got validation macro-F1 scores of 0.596 and 0.577. Adding motion features improved these scores to 0.661 and 0.640, while continually layering TREBA embeddings further increased performance to 0.718 and 0.696. The largest class-specific improvement was seen in Attack, whose F1 score jumped from 0.003 to 0.475 under OVR and from 0.116 to 0.427 under OVO in Table~\ref{tab:feature-ablation}. These improvements suggest that temporal information provides discriminative features that cannot be adequately captured by spatial configurations alone.
+
+As shown in Table~\ref{tab:feature-ablation}, OVR outperformed OVO in both cross-validation and validation macro-F1 across all four feature representations. Although OVO achieved better recognition of Attack when using spatial features alone, it didn't persist after incorporating motion and trajectory features. At the same time, learning pairwise decision boundaries did not provide a consistent advantage in recognizing underrepresented behaviours. Dimensionality reduction of the TREBA embeddings also had minimal impact on both strategies. Reducing the total feature dimensionality from 41 to 17 resulted in a marginal increase in validation macro-F1 from 0.718 to 0.719 for OVR and a decrease from 0.696 to 0.693 for OVO.
+
+On the official test set, OVR with TREBA-PCA achieved a macro-F1 of 0.815, marginally outperforming OVO with the full TREBA representation at 0.812. Despite their similar overall performance, the two strategies showed different class-specific performance patterns. OVR achieved higher F1 scores for Attack (0.705 compared to 0.639) and Other (0.940 compared to 0.935), whereas OVO performed better for Mount (0.883 compared to 0.827) and Investigation (0.791 compared to 0.787) in Table~\ref{tab:model-f1}. It indicates that although OVO pairwise decision boundaries can improve the recognition of certain underrepresented classes, they do not necessarily outperform OVR under severe class imbalance, with the example of the least represented class, Attack. Both SVM strategies outperformed $k$-NN but remained below the random forest and MLP classifiers in macro-F1. Although the learned trajectory embeddings improve linear classification, nonlinear decision boundaries may be better at capturing relationships between behavioural features. 
+
+
+\subsection{Cross-Model Analysis}\label{sec:results-final-models-analysis}
+
+On the official test split, RF had the highest F1 for attack, investigation, and mount, while MLP was marginally highest for \emph{other} (0.951 vs.\ RF's 0.949; Table~\ref{tab:model-f1}). Their macro-F1 scores differ by only 0.007, a small margin on this single test partition. OVR and OVO also scored similarly, but used TREBA-PCA and full TREBA, respectively, so their test comparison reflects both multiclass strategy and feature representation.
+
 \section{Conclusions} \label{section:conclusion}
-Summarize your report with concluding remarks. Some future studies or recommendations are strongly recommended.\\
+Given these results, pose-based classifiers may serve as aids for expert annotation; this study does not evaluate whether they can replace manual review.
 
-\noindent \textbf{Length:} 1 column (1/2 page)\\
-\noindent \textbf{Marks:} 10\% (Conclusion + Abstract together)
+Validation ablations showed that adding motion and TREBA features improved macro-F1 for all four classifier families. The strongest representation depended on the classifier: PCA gave slightly higher validation macro-F1 for $k$-NN and OVR SVM, while full TREBA favored the forest, MLP, and OVO SVM. One plausible interpretation is that motion and trajectory embeddings add dynamic interaction cues that a spatial snapshot misses. The PCA result may reflect the sensitivity of distance-based classifiers to feature dimensionality and geometry; it does not show that dimensionality reduction is universally beneficial. Attack remained the hardest behavior, consistent with its rarity and the overlap between attack and investigation in individual frames.
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\section{Authors Contributions \& Remarks}
-No marks for this section. Feel free to skip this section. But if you want to tell us how each of the group members have contributed then add this section to your report. You may also add any other remarks that we should consider while marking your report. Keep it short and this won't be counted towards the final length of the report.
+These findings support pose-derived behavior classification on held-out videos, but the evidence is limited to one benchmark and one official test partition. Only five of the 19 test videos contain attack, and frame-level predictions do not explicitly model behavior sequences. Correlated frames within videos also mean that the frame count alone overstates the amount of independent test evidence. Future work should evaluate more attack-positive recordings, report video-level uncertainty, and test on independent annotation cohorts or datasets. Comparing frame-wise classifiers with temporal sequence models would show whether longer context can resolve ambiguous transitions and improve attack recognition.
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% BibTeX prints only works cited in the text.
+
+\clearpage
+\appendices
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt}
+\setlength{\stripsep}{5pt plus 2pt minus 2pt}
+
+
+
+
+
+\section{Feature-Set Ablation Across Classifiers}\label{app:feature-ablation}
+
+Validation comparisons across feature sets are collected here so the Results section can focus on the official test-set comparison. The validation scores use the shared 14-video split; grouped cross-validation (CV) means use five video-grouped folds of the 56-video development set. The test split was not used for feature selection.
+
+\begin{strip}
+\begin{minipage}{\textwidth}
+\centering
+\captionof{table}{Grouped-CV and validation performance by classifier and feature set. $d$ is feature count. Validation columns report macro-F1 and per-class F1; CV means and standard deviations are calculated across five video-grouped folds of the 56-video development set. The random forest uses 100 trees for CV and 300 trees, depth 20, minimum leaf size 5, and balanced-subsample class weights for validation. $k$-NN uses $k=21$ with uniform voting; the linear SVM uses $C=1$ and balanced class weights; the MLP has one 64-unit hidden layer.}
+\label{tab:feature-ablation}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{l l c c c c c c c c}
+\toprule
+Classifier & Features & $d$ & CV mean & CV SD & Val. macro-F1 & Attack & Investigation & Mount & Other \\
+\midrule
+$k$-NN & Spatial & 6 & .641 & .016 & .639 & .055 & .795 & .780 & .925 \\
+$k$-NN & +Motion & 9 & .708 & .027 & .711 & .346 & .802 & .771 & .925 \\
+$k$-NN & +TREBA & 41 & .726 & .021 & .739 & .580 & .774 & .692 & .908 \\
+$k$-NN & +TREBA-PCA & 17 & .740 & .024 & .750 & .604 & .782 & .702 & .911 \\
+\midrule
+Random forest & Spatial & 6 & .670 & .011 & .698 & .260 & .792 & .810 & .928 \\
+Random forest & +Motion & 9 & .749 & .017 & .774 & .537 & .816 & .813 & .929 \\
+Random forest & +TREBA & 41 & .799 & .025 & .819 & .699 & .832 & .817 & .929 \\
+Random forest & +TREBA-PCA & 17 & .794 & .024 & .816 & .685 & .832 & .818 & .928 \\
+\midrule
+Linear SVM (OVR) & Spatial & 6 & .590 & .023 & .596 & .003 & .784 & .686 & .914 \\
+Linear SVM (OVR) & +Motion & 9 & .671 & .018 & .661 & .232 & .779 & .717 & .915 \\
+Linear SVM (OVR) & +TREBA & 41 & .735 & .029 & .718 & .475 & .785 & .698 & .914 \\
+Linear SVM (OVR) & +TREBA-PCA & 17 & .732 & .024 & .719 & .476 & .785 & .701 & .915 \\
+\midrule
+Linear SVM (OVO) & Spatial & 6 & .577 & .022 & .577 & .116 & .626 & .686 & .882 \\
+Linear SVM (OVO) & +Motion & 9 & .662 & .025 & .640 & .231 & .735 & .696 & .897 \\
+Linear SVM (OVO) & +TREBA & 41 & .725 & .035 & .696 & .427 & .763 & .692 & .901 \\
+Linear SVM (OVO) & +TREBA-PCA & 17 & .722 & .032 & .693 & .419 & .760 & .694 & .900 \\
+\midrule
+MLP (64 units) & Spatial & 6 & .647 & .017 & .640 & .025 & .806 & .796 & .933 \\
+MLP (64 units) & +Motion & 9 & .734 & .019 & .741 & .408 & .817 & .807 & .932 \\
+MLP (64 units) & +TREBA & 41 & .796 & .023 & .816 & .697 & .825 & .810 & .931 \\
+MLP (64 units) & +TREBA-PCA & 17 & .789 & .025 & .803 & .679 & .825 & .778 & .932 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\end{strip}
+
+\clearpage
+\begin{strip}
+\begin{minipage}{\textwidth}
+\centering
+
+\section{Normalized Confusion Matrices}\label{app:confusion-matrices}
+
+\makeatletter\def\@captype{figure}\makeatother
+\subfloat[Majority baseline (.187)\label{fig:app-cm-majority}]{%
+  \includegraphics[width=.42\textwidth]{Figures/cm_test_majority}}\hfill
+\subfloat[$k$-NN, TREBA-PCA (.804)\label{fig:app-cm-knn}]{%
+  \includegraphics[width=.42\textwidth]{Figures/cm_test_knn}}\\[4pt]
+\subfloat[Linear SVM (OVR), TREBA-PCA (.815)\label{fig:app-cm-svm}]{%
+  \includegraphics[width=.42\textwidth]{Figures/cm_test_svm_ovr}}\hfill
+\subfloat[MLP, full TREBA (.860)\label{fig:app-cm-mlp}]{%
+  \includegraphics[width=.42\textwidth]{Figures/cm_test_mlp}}\\[4pt]
+\subfloat[RF, full TREBA (.867)\label{fig:app-cm-rf}]{%
+  \includegraphics[width=.42\textwidth]{Figures/cm_test_rf}}\hfill
+\subfloat[Linear SVM (OVO), full TREBA, $C=1$ (.812)\label{fig:app-cm-svm-ovo}]{%
+  \includegraphics[width=.46\textwidth]{Figures/cm_test_svm_ovo}}
+\captionof{figure}{Row-normalized confusion matrices for the majority baseline and selected classifiers on the official 19-video test split (262,107 frames). Rows show percentages of each true behavior; support counts appear beside each matrix, and panel labels report test macro-F1.}
+\label{fig:app-confusion-matrices}
+\end{minipage}
+\end{strip}
+
+\clearpage
+
+\section{Model Selection Checks}\label{app:model-selection}
+The $k$-NN figures show five-fold video-grouped cross-validation on the 56-video development set. Blue, orange, green, and gold denote spatial (6), spatial+motion (9), spatial+motion+TREBA (41), and spatial+motion+TREBA-PCA (17) features; the dashed line marks $k=21$. The MLP figure shows validation macro-F1 across four architectures.
+\par\medskip
+
+\noindent\begin{minipage}{\columnwidth}
+\centering
+\includegraphics[width=\columnwidth]{Figures/knn_macro_f1_vs_k}
+\captionof{figure}{Five-fold video-grouped cross-validation macro-F1 versus $k$; shading shows $\pm$1 fold standard deviation.}
+\label{fig:knn-k}
+\end{minipage}\par\medskip
+
+\noindent\begin{minipage}{\columnwidth}
+\centering
+\includegraphics[width=\columnwidth]{Figures/knn_attack_f1_vs_k}
+\captionof{figure}{Five-fold video-grouped cross-validation attack F1 versus $k$.}
+\label{fig:knn-attack-k}
+\end{minipage}\par\medskip
+
+\noindent\begin{minipage}{\columnwidth}
+\centering
+\includegraphics[width=\columnwidth]{Figures/mlp_architecture_validation_macro_f1}
+\captionof{figure}{MLP validation macro-F1 across four hidden-layer architectures, with the single 64-unit layer scoring highest (0.816).}
+\label{fig:mlp-architecture}
+\end{minipage}\par
+
+\section{Code Availability}\label{app:code-availability}
+The project source code, experiment configurations, and setup and run instructions are available in the group repository~\cite{bme522repo}. The repository README describes the environment setup and experiment execution; the CalMS21 data are obtained separately using the provided setup script.
+
+\newpage
 \bibliographystyle{IEEEtran}
 \bibliography{references}
+
 
 
 \end{document}

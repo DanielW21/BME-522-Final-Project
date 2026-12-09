@@ -1,0 +1,7 @@
+Model,Attack region,Attack frames,Attack recall
+Random forest,Bout edge (within 5 frames),2491,0.8334002408671216
+Random forest,Bout interior (5+ frames),10139,0.7780846237301509
+MLP,Bout edge (within 5 frames),2491,0.6338819751103975
+MLP,Bout interior (5+ frames),10139,0.6753131472531808
+Linear SVM,Bout edge (within 5 frames),2491,0.7948615014050582
+Linear SVM,Bout interior (5+ frames),10139,0.785284544826906

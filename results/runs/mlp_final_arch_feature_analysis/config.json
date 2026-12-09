@@ -1,0 +1,14 @@
+{
+  "split_manifest": "results/validation_video_split_seed522.csv",
+  "validation_videos": 14,
+  "validation_frames": 101472,
+  "model": "MLP hidden_layer_sizes=[64], max_iter=500",
+  "random_seed": 522,
+  "feature_sets": [
+    "spatial",
+    "spatial_motion",
+    "spatial_motion_treba",
+    "spatial_motion_treba_pca"
+  ],
+  "protocol": "Fit on the 56 training videos and evaluate on the 14 held-out validation videos only; official test data not used."
+}

@@ -1,0 +1,5 @@
+Contrast,Mean paired per-video attack-F1 difference,95% bootstrap lower,95% bootstrap upper,Videos RF higher,Videos tied,Videos RF lower,Attack-positive videos of 19
+Random forest − MLP,0.01022062541057264,0.0027962307626654766,0.019267645018533244,5,14,0,5
+Random forest − Linear SVM,0.007457034593002054,0.0021939099800582945,0.013665217313036937,5,14,0,5
+Random forest − k-NN,0.02690773086779505,0.009219909645490354,0.0489081149679314,5,14,0,5
+Random forest − Majority baseline,0.20701236131146072,0.07831685139709299,0.37273137904491366,5,14,0,5

@@ -1,0 +1,38 @@
+{
+  "accuracy": 0.596527372408978,
+  "macro_f1": 0.18682027715844488,
+  "weighted_f1": 0.44577363618417654,
+  "per_class": {
+    "attack": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 12630
+    },
+    "investigation": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 61275
+    },
+    "mount": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 31848
+    },
+    "other": {
+      "precision": 0.596527372408978,
+      "recall": 1.0,
+      "f1": 0.7472811086337795,
+      "support": 156354
+    }
+  },
+  "model": "Majority baseline",
+  "feature_set": "No input features",
+  "parameters": {},
+  "train_videos": 70,
+  "train_frames": 507738,
+  "test_videos": 19,
+  "test_frames": 262107
+}

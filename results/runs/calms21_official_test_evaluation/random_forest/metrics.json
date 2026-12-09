@@ -1,0 +1,44 @@
+{
+  "accuracy": 0.9083351455703205,
+  "macro_f1": 0.8669140727998438,
+  "weighted_f1": 0.9101196905966712,
+  "per_class": {
+    "attack": {
+      "precision": 0.746889521810823,
+      "recall": 0.7889944576405384,
+      "f1": 0.7673648544586478,
+      "support": 12630
+    },
+    "investigation": {
+      "precision": 0.7947846792693904,
+      "recall": 0.8933496532027744,
+      "f1": 0.8411897133285695,
+      "support": 61275
+    },
+    "mount": {
+      "precision": 0.9141636334863111,
+      "recall": 0.906901532278322,
+      "f1": 0.9105181028639882,
+      "support": 31848
+    },
+    "other": {
+      "precision": 0.9743553433673194,
+      "recall": 0.9241400923545289,
+      "f1": 0.94858362054817,
+      "support": 156354
+    }
+  },
+  "model": "Random forest",
+  "feature_set": "Spatial + motion + full TREBA",
+  "parameters": {
+    "n_estimators": 300,
+    "max_depth": 20,
+    "min_samples_leaf": 5,
+    "class_weight": "balanced_subsample",
+    "n_jobs": -1
+  },
+  "train_videos": 70,
+  "train_frames": 507738,
+  "test_videos": 19,
+  "test_frames": 262107
+}
