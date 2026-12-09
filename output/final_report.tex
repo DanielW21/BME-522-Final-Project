@@ -200,10 +200,10 @@ MLP (64 units) & Spatial + motion + TREBA & 0.860 & 0.749 & 0.839 & 0.901 & \tex
 \subsection{$k$-Nearest Neighbours}\label{sec:results-knn}
 $k$-NN improved from 0.639 macro-F1 with spatial features to 0.750 with +TREBA-PCA in the validation ablation (Appendix~\ref{app:feature-ablation}), far above the 0.194 validation baseline. Its validation scores were broadly consistent with the grouped cross-validation means.
 
-\textbf{Attack is limited by the features:} With spatial features, 85\% of validation attack frames (2555/2998) were predicted as investigation: a single-frame snapshot cannot separate a bite from a sniff, as both occur at close range with the mice facing each other. Motion features reduced this to 67\%, and full TREBA~\cite{sun2021treba} to 35\%. Attack F1 rose from 0.055 with spatial features to 0.580 with full TREBA, then to 0.604 with TREBA-PCA.
+\textbf{Attack is limited by the features:} With spatial features, 85\% of validation attack frames (2555/2998) were predicted as investigation: a single-frame snapshot cannot separate a bite from a sniff, as both occur at close range with the mice facing each other. Motion features reduced this to 67\%, full TREBA to 38\%, and TREBA-PCA to 35\%. Attack F1 rose from 0.055 with spatial features to 0.580 with full TREBA, then to 0.604 with TREBA-PCA.
 
 \textbf{Equal feature weighting:} With all 41 features, mount F1 fell from 0.771 to 0.692 because the 32 TREBA dimensions make up 78\% of the distance and dilute the hand-crafted features that separated mount. Compressing TREBA to eight principal components improved macro-F1 on all five folds (mean $+$0.014) and on validation (0.750 vs.\ 0.739), consistent with nearest-neighbour distances losing contrast in higher dimensions~\cite{beyer1999nearest}. 
-For the same reason $k$-NN matched the MLP on six features (0.639 vs.\ 0.646) but trailed it by 0.070 on 41 (0.739 vs.\ 0.809): models that learn feature weights benefit more from added features.
+For the same reason, $k$-NN was effectively tied with the selected MLP on six features (0.639 vs.\ 0.640) but trailed it by 0.077 on 41 (0.739 vs.\ 0.816), suggesting the MLP made better use of the added features.
 
 Row-normalized confusion matrices for the majority baseline and selected model configurations are provided in Appendix~\ref{app:confusion-matrices}. Each row is normalized by its true behavior category to make error patterns easier to compare across the imbalanced labels.
 
@@ -232,8 +232,8 @@ Row-normalized confusion matrices for the majority baseline and selected model c
   0.073 to 0.260. Depth mattered more than leaf size, as depth-10 forests scored 0.021--0.043 below the best setting on every feature set, while the
   depth-20 and unlimited-depth settings were at the most 0.020.
 
-  \textbf{Comparison with the other models:} On spatial features alone the forest scored 0.059 above $k$-NN and 0.052 above the MLP (0.639 and 0.646), but
-  with +TREBA it only performed 0.010 (0.809) over MLP, which is within the forest's fold standard deviation of 0.025.
+  \textbf{Comparison with the other models:} On spatial features alone the forest scored 0.059 above $k$-NN and 0.058 above the MLP (0.639 and 0.640), but
+  with full TREBA its validation macro-F1 of 0.819 was only 0.003 above the MLP's 0.816, within the forest's fold standard deviation of 0.025.
 
 
 
@@ -242,7 +242,7 @@ The architecture check in Fig.~\ref{fig:mlp-architecture} found the single 64-un
 
 Feature-set ablation shows that the MLP's gain depended on the representation (Appendix~\ref{app:feature-ablation}). Validation macro-F1 increased from 0.640 with spatial features to 0.741 with motion and 0.816 with full TREBA. Attack F1 rose from 0.025 to 0.408 to 0.697, while investigation and mount improved only slightly and other remained near 0.93. TREBA-PCA lowered macro-F1 to 0.803; relative to full TREBA, attack F1 fell from 0.697 to 0.679 and mount from 0.810 to 0.778, while investigation and other were nearly unchanged. This suggests the full embedding added useful information for this MLP, whereas compression did not improve its validation performance.
 
-On the official test split, the MLP reached 0.860 macro-F1, 0.007 below the random forest, and had the highest F1 for \emph{other} (0.951; Table~\ref{tab:model-f1}). Its attack precision was 0.854 but recall was 0.667, so it missed about one-third of true attack frames. The test confusion matrix (Fig.~\ref{fig:app-cm-mlp}) shows that attack errors were most often assigned to investigation. This pattern is consistent with the CalMS21 benchmark's report that prediction errors often occur near behavior transitions~\cite{sun2021calms21}; our frame-wise MLP uses local motion and TREBA features but does not model a longer sequence directly. Attack's low prevalence may also contribute to its lower recall, which is why per-class F1 is informative alongside accuracy~\cite{he2009imbalanced,sokolova2009metrics}.
+On the official test split, the MLP reached 0.860 macro-F1, 0.007 below the random forest, and had the highest F1 for \emph{other} (0.951; Table~\ref{tab:model-f1}). Its validation score (0.816) was 0.020 above its five-fold grouped-CV mean (0.796, SD 0.023), within one fold SD. Test attack precision was 0.854 but recall was 0.667, so it missed about one-third of true attack frames. Of the 4,204 missed attack frames, 3,216 (76\%) were assigned to investigation (Fig.~\ref{fig:app-cm-mlp}). This pattern is consistent with the CalMS21 benchmark's report that prediction errors often occur near behavior transitions~\cite{sun2021calms21}; our frame-wise MLP uses local motion and TREBA features but does not model a longer sequence directly. Attack's low prevalence may also contribute to its lower recall, which is why per-class F1 is informative alongside accuracy~\cite{he2009imbalanced,sokolova2009metrics}.
 
 \subsection{SVM}\label{sec:results-svm}
 Following hyperparameter optimization, the selected OVR and OVO configurations both used $C=1$, L2 regularization, and an intercept. Both strategies maintained squared hinge loss and balanced class weights to account for the severe class imbalance in the dataset.
